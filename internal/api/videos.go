@@ -31,6 +31,20 @@ type videoMetadata struct {
 	Description string `json:"description"`
 }
 
+type adminVideo struct {
+	model.Video
+	ProcessError string                    `json:"processError,omitempty"`
+	Progress     *media.ProcessingProgress `json:"progress,omitempty"`
+}
+
+func (h *videoHandler) adminView(video model.Video) adminVideo {
+	result := adminVideo{Video: video, ProcessError: video.Error}
+	if video.Status == model.VideoProcessing {
+		result.Progress = h.library.Progress(video.ID)
+	}
+	return result
+}
+
 func (m *videoMetadata) valid() bool {
 	m.Title = strings.TrimSpace(m.Title)
 	m.Description = strings.TrimSpace(m.Description)
@@ -55,7 +69,8 @@ func (h *videoHandler) list(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	page = max(1, page)
 	query := h.db.WithContext(r.Context()).Model(&model.Video{})
-	if r.Pattern == "GET /api/admin/videos" {
+	admin := r.Pattern == "GET /api/admin/videos"
+	if admin {
 		query = query.Where("status <> ?", model.VideoDeleted)
 	} else {
 		query = query.Where("status = ?", model.VideoReady)
@@ -78,7 +93,15 @@ func (h *videoHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "无法读取视频列表")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "page": page, "pages": pages, "total": total})
+	payload := map[string]any{"items": items, "page": page, "pages": pages, "total": total}
+	if admin {
+		videos := make([]adminVideo, 0, len(items))
+		for _, video := range items {
+			videos = append(videos, h.adminView(video))
+		}
+		payload["items"] = videos
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (h *videoHandler) find(w http.ResponseWriter, r *http.Request, public bool) (model.Video, bool) {
@@ -106,10 +129,7 @@ func (h *videoHandler) detail(w http.ResponseWriter, r *http.Request) {
 
 func (h *videoHandler) adminDetail(w http.ResponseWriter, r *http.Request) {
 	if video, ok := h.find(w, r, false); ok {
-		writeJSON(w, http.StatusOK, struct {
-			model.Video
-			ProcessError string `json:"processError,omitempty"`
-		}{video, video.Error})
+		writeJSON(w, http.StatusOK, h.adminView(video))
 	}
 }
 

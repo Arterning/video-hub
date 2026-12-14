@@ -14,6 +14,11 @@ export type Video = {
   createdAt: string
   updatedAt: string
   processError?: string
+  progress?: {
+    stage: "probe" | "remux" | "transcode" | "cover" | "frames"
+    completed: number
+    total: number
+  }
 }
 
 export type VideoPage = { items: Video[]; page: number; pages: number; total: number }

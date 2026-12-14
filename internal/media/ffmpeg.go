@@ -1,6 +1,8 @@
 package media
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"go-quick/internal/model"
 )
@@ -38,7 +41,7 @@ type probeData struct {
 	} `json:"format"`
 }
 
-func (l *Library) process(ctx context.Context, video *model.Video) error {
+func (l *Library) process(ctx context.Context, video *model.Video, report func(ProcessingProgress)) error {
 	dir := l.Directory(video.ID)
 	source := filepath.Join(dir, SourceFile)
 	playback := filepath.Join(dir, PlaybackFile)
@@ -48,10 +51,14 @@ func (l *Library) process(ctx context.Context, video *model.Video) error {
 	}
 	canCopy, hasVideo, hasAudio := false, false, false
 	copyAudio := true
+	duration := parseDuration(info.Format.Duration)
 	for _, stream := range info.Streams {
 		if stream.Type == "video" && !hasVideo {
 			hasVideo = true
 			canCopy = stream.Codec == "h264" && stream.Pixel == "yuv420p"
+			if duration == 0 {
+				duration = parseDuration(stream.Duration)
+			}
 		}
 		if stream.Type == "audio" && !hasAudio {
 			hasAudio = true
@@ -63,24 +70,25 @@ func (l *Library) process(ctx context.Context, video *model.Video) error {
 	}
 	args := []string{"-i", source, "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1"}
 	if canCopy && copyAudio {
-		err = ffmpeg(ctx, append(args, "-c", "copy", "-movflags", "+faststart", playback)...)
+		err = preparePlayback(ctx, "remux", duration, report, append(args, "-c", "copy", "-movflags", "+faststart", playback)...)
 		if err == nil {
-			return buildPreviews(ctx, video, playback, dir)
+			return buildPreviews(ctx, video, playback, dir, report)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 	}
-	err = ffmpeg(ctx, append(args, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+	err = preparePlayback(ctx, "transcode", duration, report, append(args, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
 		"-c:a", "aac", "-movflags", "+faststart", playback)...)
 	if err != nil {
 		return err
 	}
-	return buildPreviews(ctx, video, playback, dir)
+	return buildPreviews(ctx, video, playback, dir, report)
 }
 
-func buildPreviews(ctx context.Context, video *model.Video, playback, dir string) error {
+func buildPreviews(ctx context.Context, video *model.Video, playback, dir string, report func(ProcessingProgress)) error {
+	report(ProcessingProgress{Stage: "cover"})
 	info, err := probe(ctx, playback)
 	if err != nil {
 		return err
@@ -102,11 +110,15 @@ func buildPreviews(ctx context.Context, video *model.Video, playback, dir string
 		return err
 	}
 	video.FrameCount = 0
+	progress := ProcessingProgress{Stage: "frames", Total: int(math.Ceil(video.Duration / FrameInterval))}
+	report(progress)
 	for second := 0; float64(second) < video.Duration; second += FrameInterval {
 		if err := capture(ctx, playback, filepath.Join(dir, FrameFile(second)), float64(second), 960); err != nil {
 			return err
 		}
 		video.FrameCount++
+		progress.Completed = video.FrameCount
+		report(progress)
 	}
 	return nil
 }
@@ -152,19 +164,88 @@ func probe(ctx context.Context, source string) (probeData, error) {
 }
 
 func ffmpeg(ctx context.Context, args ...string) error {
-	_, err := run(ctx, "VIDEO_HUB_FFMPEG", "ffmpeg",
-		append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-			"-protocol_whitelist", "file", "-format_whitelist", videoFormats}, args...)...)
+	cmd := ffmpegCommand(ctx, args...)
+	_, err := commandOutput(cmd)
 	return err
 }
 
+func preparePlayback(ctx context.Context, stage string, duration float64, report func(ProcessingProgress), args ...string) error {
+	progress := ProcessingProgress{Stage: stage}
+	if duration <= 0 {
+		report(progress)
+		return ffmpeg(ctx, args...)
+	}
+	progress.Total = 100
+	report(progress)
+	cmd := ffmpegCommand(ctx, append([]string{"-progress", "pipe:1", "-stats_period", "0.5", "-nostats"}, args...)...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var stderr ffmpegLog
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		value, ok := strings.CutPrefix(scanner.Text(), "out_time_us=")
+		if !ok {
+			continue
+		}
+		microseconds, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || microseconds <= 0 {
+			continue
+		}
+		// FFmpeg can still be finalizing the file after it processes the last frame.
+		percent := int(min(99, float64(microseconds)/1_000_000/duration*100))
+		if percent > progress.Completed {
+			progress.Completed = percent
+			report(progress)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return err
+	}
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("%s: %w: %s", cmd.Path, err, stderr.buffer.String())
+	}
+	return nil
+}
+
+type ffmpegLog struct {
+	buffer bytes.Buffer
+}
+
+func (log *ffmpegLog) Write(data []byte) (int, error) {
+	const limit = 8 << 10
+	_, _ = log.buffer.Write(data[:min(limit-log.buffer.Len(), len(data))])
+	return len(data), nil
+}
+
+func ffmpegCommand(ctx context.Context, args ...string) *exec.Cmd {
+	return mediaCommand(ctx, "VIDEO_HUB_FFMPEG", "ffmpeg",
+		append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+			"-protocol_whitelist", "file", "-format_whitelist", videoFormats}, args...)...)
+}
+
 func run(ctx context.Context, variable, binary string, args ...string) ([]byte, error) {
+	return commandOutput(mediaCommand(ctx, variable, binary, args...))
+}
+
+func mediaCommand(ctx context.Context, variable, binary string, args ...string) *exec.Cmd {
 	if configured := os.Getenv(variable); configured != "" {
 		binary = configured
 	}
-	output, err := exec.CommandContext(ctx, binary, args...).Output()
+	return exec.CommandContext(ctx, binary, args...)
+}
+
+func commandOutput(cmd *exec.Cmd) ([]byte, error) {
+	output, err := cmd.Output()
 	if processError, ok := err.(*exec.ExitError); ok {
-		return nil, fmt.Errorf("%s: %w: %s", binary, err, processError.Stderr)
+		return nil, fmt.Errorf("%s: %w: %s", cmd.Path, err, processError.Stderr)
 	}
 	return output, err
 }

@@ -10,6 +10,30 @@ function Status({ video }: { video: Video }) {
   return <span className={`video-status status-${video.status}`}>{statusLabel[video.status]}</span>
 }
 
+const stageLabels = {
+  probe: "正在读取视频信息",
+  remux: "正在准备播放文件",
+  transcode: "正在转码",
+  cover: "正在生成封面",
+  frames: "正在生成分钟截图",
+}
+
+function ProcessingStatus({ progress }: { progress: Video["progress"] }) {
+  const label = progress ? stageLabels[progress.stage] : "正在处理视频"
+  const determinate = progress && progress.total > 0
+  const detail = determinate
+    ? progress.stage === "frames" ? ` · ${progress.completed} / ${progress.total} 张` : ` · ${progress.completed}%`
+    : ""
+
+  return (
+    <div className="upload-progress" role="status">
+      <span>{label}{detail}</span>
+      <progress max={determinate ? progress.total : undefined}
+        value={determinate ? progress.completed : undefined} aria-label={label} />
+    </div>
+  )
+}
+
 export function UploadPage() {
   const [video, setVideo] = useState<Video>()
   const [progress, setProgress] = useState<number>()
@@ -92,7 +116,9 @@ export function UploadPage() {
       {video && (
         <section className="panel upload-result" aria-label="处理状态">
           <div className="section-heading"><h2>{video.title}</h2><Status video={video} /></div>
-          {pending && <p role="status">服务器正在准备视频文件、封面和分钟截图，可以关闭此页面。</p>}
+          {video.status === "queued" && <p role="status">视频正在队列中等待处理。</p>}
+          {video.status === "processing" && <ProcessingStatus progress={video.progress} />}
+          {pending && <p className="page-subtitle">关闭此页面后，服务器会继续处理。可在视频管理中查看进度。</p>}
           {video.status === "failed" && (
             <>
               <p className="form-error" role="alert">{video.processError ?? "视频处理失败"}</p>
@@ -188,6 +214,7 @@ export function AdminVideosPage() {
                 {video.status === "ready" ? <Link to={videoURL(video.id)} target="_blank" rel="noopener">{video.title}<ArrowUpRight size={14} /></Link>
                   : <strong>{video.title}</strong>}
                 <small>{video.originalName}</small>
+                {video.status === "processing" && <ProcessingStatus progress={video.progress} />}
               </div>
               <Status video={video} />
               <div className="admin-row-actions">

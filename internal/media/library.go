@@ -16,15 +16,22 @@ import (
 
 const FrameInterval = 60
 
+type ProcessingProgress struct {
+	Stage     string `json:"stage"`
+	Completed int    `json:"completed"`
+	Total     int    `json:"total"`
+}
+
 type Library struct {
-	db     *gorm.DB
-	root   string
-	wake   chan struct{}
-	stop   context.CancelFunc
-	done   chan struct{}
-	mu     sync.Mutex
-	active string
-	cancel context.CancelFunc
+	db       *gorm.DB
+	root     string
+	wake     chan struct{}
+	stop     context.CancelFunc
+	done     chan struct{}
+	mu       sync.Mutex
+	active   string
+	cancel   context.CancelFunc
+	progress ProcessingProgress
 }
 
 func Start(db *gorm.DB, databasePath string) (*Library, error) {
@@ -65,6 +72,24 @@ func (l *Library) Wake() {
 	}
 }
 
+func (l *Library) Progress(id string) *ProcessingProgress {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.active != id || l.progress.Stage == "" {
+		return nil
+	}
+	progress := l.progress
+	return &progress
+}
+
+func (l *Library) report(id string, progress ProcessingProgress) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.active == id && l.progress.Stage != "" {
+		l.progress = progress
+	}
+}
+
 func (l *Library) Delete(id string) (bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -75,6 +100,7 @@ func (l *Library) Delete(id string) (bool, error) {
 	}
 	if l.active == id {
 		l.cancel()
+		l.progress = ProcessingProgress{}
 	}
 	l.Wake()
 	return true, nil
@@ -88,7 +114,9 @@ func (l *Library) run(ctx context.Context) {
 		l.cleanup(ctx)
 		video, jobCtx, err := l.claim(ctx)
 		if err == nil {
-			jobErr := l.process(jobCtx, &video)
+			jobErr := l.process(jobCtx, &video, func(progress ProcessingProgress) {
+				l.report(video.ID, progress)
+			})
 			l.finish(ctx, video, jobErr)
 			continue
 		}
@@ -120,6 +148,7 @@ func (l *Library) claim(ctx context.Context) (model.Video, context.Context, erro
 	}
 	jobCtx, cancel := context.WithTimeout(ctx, 6*time.Hour)
 	l.active, l.cancel = video.ID, cancel
+	l.progress = ProcessingProgress{Stage: "probe"}
 	return video, jobCtx, nil
 }
 
@@ -128,6 +157,7 @@ func (l *Library) finish(ctx context.Context, video model.Video, jobErr error) {
 	defer l.mu.Unlock()
 	l.cancel()
 	l.active, l.cancel = "", nil
+	l.progress = ProcessingProgress{}
 	updates := map[string]any{"status": model.VideoReady, "duration": video.Duration,
 		"width": video.Width, "height": video.Height, "frame_count": video.FrameCount, "error": ""}
 	if ctx.Err() != nil {
