@@ -14,8 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const FrameInterval = 60
-
 type ProcessingProgress struct {
 	Stage     string `json:"stage"`
 	Completed int    `json:"completed"`

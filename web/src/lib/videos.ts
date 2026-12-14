@@ -11,6 +11,7 @@ export type Video = {
   height: number
   status: "queued" | "processing" | "ready" | "failed"
   frameCount: number
+  frameIntervalSeconds: number
   createdAt: string
   updatedAt: string
   processError?: string
@@ -23,7 +24,7 @@ export type Video = {
 
 export type VideoPage = { items: Video[]; page: number; pages: number; total: number }
 
-export const frameInterval = 60
+export const defaultFrameIntervalSeconds = 60
 
 export const statusLabel: Record<Video["status"], string> = {
   queued: "等待处理",

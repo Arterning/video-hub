@@ -153,9 +153,10 @@ func buildPreviews(ctx context.Context, video *model.Video, playback, dir string
 		return err
 	}
 	video.FrameCount = 0
-	progress := ProcessingProgress{Stage: "frames", Total: int(math.Ceil(video.Duration / FrameInterval))}
+	interval := video.ScreenshotInterval()
+	progress := ProcessingProgress{Stage: "frames", Total: int(math.Ceil(video.Duration / float64(interval)))}
 	report(progress)
-	for second := 0; float64(second) < video.Duration; second += FrameInterval {
+	for second := 0; float64(second) < video.Duration; second += interval {
 		if err := capture(ctx, playback, filepath.Join(dir, FrameFile(second)), float64(second), 960); err != nil {
 			return err
 		}

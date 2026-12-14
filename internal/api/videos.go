@@ -147,7 +147,8 @@ func (h *videoHandler) serveMedia(w http.ResponseWriter, r *http.Request) {
 		}
 	case "GET /api/videos/{id}/frames/{second}":
 		second, err := strconv.Atoi(r.PathValue("second"))
-		if err != nil || second < 0 || second%media.FrameInterval != 0 || second/media.FrameInterval >= video.FrameCount {
+		interval := video.ScreenshotInterval()
+		if err != nil || second < 0 || second%interval != 0 || second/interval >= video.FrameCount {
 			writeError(w, http.StatusNotFound, "找不到这张截图")
 			return
 		}
@@ -175,7 +176,10 @@ func (h *videoHandler) upload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "请选择要上传的视频")
 		return
 	}
-	video := model.Video{ID: rand.Text(), Status: model.VideoQueued, Transcode: new(bool)}
+	video := model.Video{
+		ID: rand.Text(), Status: model.VideoQueued, Transcode: new(bool),
+		FrameIntervalSeconds: model.DefaultFrameIntervalSeconds,
+	}
 	dir := h.library.Directory(video.ID)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		writeError(w, http.StatusInternalServerError, "无法创建上传目录")
@@ -255,14 +259,14 @@ func readUploadPart(w http.ResponseWriter, part *multipart.Part, dir string, vid
 			writeError(w, http.StatusRequestEntityTooLarge, "视频不能超过 4 GiB")
 			return false
 		}
-	case "title", "description", "transcode":
+	case "title", "description", "transcode", "frameIntervalSeconds":
 		value, err := io.ReadAll(io.LimitReader(part, (16<<10)+1))
 		if err != nil {
 			writeUploadReadError(w, err)
 			return false
 		}
 		if len(value) > 16<<10 {
-			writeError(w, http.StatusBadRequest, "视频标题或简介过长")
+			writeError(w, http.StatusBadRequest, "上传字段内容过长")
 			return false
 		}
 		switch part.FormName() {
@@ -277,6 +281,13 @@ func readUploadPart(w http.ResponseWriter, part *multipart.Part, dir string, vid
 				return false
 			}
 			video.Transcode = &transcode
+		case "frameIntervalSeconds":
+			seconds, err := strconv.ParseInt(strings.TrimSpace(string(value)), 10, 32)
+			if err != nil || seconds < 1 {
+				writeError(w, http.StatusBadRequest, "截图间隔必须是正整数，单位为秒")
+				return false
+			}
+			video.FrameIntervalSeconds = int(seconds)
 		}
 	default:
 		writeError(w, http.StatusBadRequest, "上传表单包含未知字段")

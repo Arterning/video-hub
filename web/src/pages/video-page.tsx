@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Link, useParams } from "react-router"
 import { ArrowLeft, Expand, Play, X } from "lucide-react"
 import { api } from "@/lib/api"
-import { frameInterval, mediaURL, timestamp } from "@/lib/videos"
+import { defaultFrameIntervalSeconds, mediaURL, timestamp } from "@/lib/videos"
 import type { Video } from "@/lib/videos"
 
 const framePageSize = 48
@@ -20,6 +20,7 @@ function VideoDetails({ id }: { id: string }) {
   const [playbackError, setPlaybackError] = useState(false)
   const [preview, setPreview] = useState<number | null>(null)
   const [visibleFrames, setVisibleFrames] = useState(framePageSize)
+  const frameInterval = video?.frameIntervalSeconds || defaultFrameIntervalSeconds
 
   useEffect(() => {
     const controller = new AbortController()
@@ -53,7 +54,7 @@ function VideoDetails({ id }: { id: string }) {
             {playbackError && <p className="form-error" role="alert">视频加载失败或格式不受当前浏览器支持。仍可查看下方截图。</p>}
             {video.description && <p className="video-description">{video.description}</p>}
             <section className="frames-section">
-              <div className="section-heading"><h2>分钟截图</h2><span>{video.frameCount} 张</span></div>
+              <div className="section-heading"><h2>视频截图</h2><span>每 {frameInterval} 秒 · {video.frameCount} 张</span></div>
               <ul className="frame-grid">
                 {Array.from({ length: Math.min(visibleFrames, video.frameCount) }, (_, index) => {
                   const second = index * frameInterval

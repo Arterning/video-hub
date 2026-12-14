@@ -85,6 +85,23 @@ func TestVideoLibrary(t *testing.T) {
 	request("DELETE", "/api/settings/theme", nil, "", admin, map[string]string{"Origin": "https://example.invalid"}, http.StatusForbidden)
 	request("DELETE", "/api/settings/theme", nil, "", admin, nil, http.StatusNoContent)
 
+	t.Run("invalid screenshot interval", func(t *testing.T) {
+		for _, interval := range []string{"0", "-5", "2.5"} {
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			if err := form.WriteField("frameIntervalSeconds", interval); err != nil {
+				t.Fatal(err)
+			}
+			if err := form.Close(); err != nil {
+				t.Fatal(err)
+			}
+			response := request("POST", "/api/admin/videos", &body, form.FormDataContentType(), admin, nil, http.StatusBadRequest)
+			if !strings.Contains(response.Body.String(), "截图间隔必须是正整数") {
+				t.Fatalf("unexpected response for interval %s: %s", interval, response.Body)
+			}
+		}
+	})
+
 	t.Run("real video upload to playback and deletion", func(t *testing.T) {
 		for _, executable := range []string{"ffmpeg", "ffprobe"} {
 			if _, err := exec.LookPath(executable); err != nil {
@@ -103,12 +120,17 @@ func TestVideoLibrary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		uploadVideo := func(transcode bool) model.Video {
+		uploadVideo := func(transcode bool, intervalSeconds int) model.Video {
 			t.Helper()
 			var body bytes.Buffer
 			form := multipart.NewWriter(&body)
 			if transcode {
 				if err := form.WriteField("transcode", "true"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if intervalSeconds > 0 {
+				if err := form.WriteField("frameIntervalSeconds", fmt.Sprint(intervalSeconds)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -144,9 +166,9 @@ func TestVideoLibrary(t *testing.T) {
 			}
 			return video
 		}
-		video := uploadVideo(true)
-		if video.FrameCount != 4 || video.Duration != 200 {
-			t.Fatalf("got %d frames for %.2f seconds", video.FrameCount, video.Duration)
+		video := uploadVideo(true, 0)
+		if video.FrameIntervalSeconds != 60 || video.FrameCount != 4 || video.Duration != 200 {
+			t.Fatalf("got %d frames every %d seconds for %.2f seconds", video.FrameCount, video.FrameIntervalSeconds, video.Duration)
 		}
 		base := "/api/videos/" + video.ID
 		request("GET", base, nil, "", nil, nil, http.StatusOK)
@@ -172,17 +194,26 @@ func TestVideoLibrary(t *testing.T) {
 			return os.IsNotExist(err)
 		})
 
-		direct := uploadVideo(false)
-		if direct.FrameCount != 4 || direct.Duration != 200 {
-			t.Fatalf("direct upload got %d frames for %.2f seconds", direct.FrameCount, direct.Duration)
+		direct := uploadVideo(false, 45)
+		if direct.FrameIntervalSeconds != 45 || direct.FrameCount != 5 || direct.Duration != 200 {
+			t.Fatalf("direct upload got %d frames every %d seconds for %.2f seconds", direct.FrameCount, direct.FrameIntervalSeconds, direct.Duration)
 		}
 		base = "/api/videos/" + direct.ID
+		detail := request("GET", base, nil, "", nil, nil, http.StatusOK)
+		var listed model.Video
+		if err := json.NewDecoder(detail.Body).Decode(&listed); err != nil || listed.FrameIntervalSeconds != 45 {
+			t.Fatalf("public video detail did not return the screenshot interval: %d, %v", listed.FrameIntervalSeconds, err)
+		}
 		partial = request("GET", base+"/playback", nil, "", nil, map[string]string{"Range": "bytes=0-127"}, http.StatusPartialContent)
 		if !bytes.Equal(partial.Body.Bytes(), content[:128]) || partial.Header().Get("Content-Type") != "video/x-msvideo" {
 			t.Fatal("direct playback did not return the original container and bytes")
 		}
 		request("GET", base+"/cover", nil, "", nil, nil, http.StatusOK)
-		request("GET", base+"/frames/180", nil, "", nil, nil, http.StatusOK)
+		for _, second := range []string{"0", "45", "90", "135", "180"} {
+			request("GET", base+"/frames/"+second, nil, "", nil, nil, http.StatusOK)
+		}
+		request("GET", base+"/frames/60", nil, "", nil, nil, http.StatusNotFound)
+		request("GET", base+"/frames/225", nil, "", nil, nil, http.StatusNotFound)
 		if _, err := os.Stat(filepath.Join(library.Directory(direct.ID), media.PlaybackFile)); !os.IsNotExist(err) {
 			t.Fatalf("direct upload should have no separate playback file: %v", err)
 		}

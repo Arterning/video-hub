@@ -3,7 +3,7 @@ import type { FormEvent } from "react"
 import { Link } from "react-router"
 import { ArrowLeft, ArrowUpRight, Film, Pencil, Plus, RotateCcw, Trash2, Upload } from "lucide-react"
 import { api } from "@/lib/api"
-import { mediaURL, statusLabel, uploadVideo, videoURL } from "@/lib/videos"
+import { defaultFrameIntervalSeconds, mediaURL, statusLabel, uploadVideo, videoURL } from "@/lib/videos"
 import type { Video, VideoPage } from "@/lib/videos"
 
 function Status({ video }: { video: Video }) {
@@ -15,7 +15,7 @@ const stageLabels = {
   remux: "正在准备播放文件",
   transcode: "正在转码",
   cover: "正在生成封面",
-  frames: "正在生成分钟截图",
+  frames: "正在生成截图",
 }
 
 function ProcessingStatus({ progress }: { progress: Video["progress"] }) {
@@ -71,6 +71,7 @@ export function UploadPage() {
     setProgress(0)
     const form = event.currentTarget
     const fields = new FormData(form)
+    fields.set("frameIntervalSeconds", String(Number(fields.get("frameIntervalSeconds"))))
     const file = fields.get("file")
     try {
       if (file instanceof File && file.size > 4 * 1024 ** 3) throw new Error("视频不能超过 4 GiB")
@@ -104,6 +105,10 @@ export function UploadPage() {
         <label>视频文件 <input className="file-input" name="file" type="file" accept="video/*,.mkv,.avi,.mov,.flv,.wmv,.ts" required /></label>
         <label>标题 <input name="title" maxLength={200} placeholder="留空时使用文件名" /></label>
         <label>简介 <textarea name="description" maxLength={4000} rows={4} /></label>
+        <label>截图间隔（秒）
+          <input name="frameIntervalSeconds" type="number" inputMode="numeric" step={1} min={1} max={2147483647}
+            defaultValue={defaultFrameIntervalSeconds} required />
+        </label>
         <div>
           <label className="transcode-option">
             <input name="transcode" type="checkbox" value="true" aria-describedby="transcode-hint" />
