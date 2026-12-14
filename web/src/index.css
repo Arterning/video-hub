@@ -204,9 +204,12 @@
 .frame-dialog, .admin-dialog { margin: auto; max-height: calc(100dvh - 2rem); color: var(--foreground); background: var(--card); border: 1px solid var(--border); border-radius: .9rem; overflow: auto; }
 dialog::backdrop { background: #080c13b8; }
 .frame-dialog { width: min(calc(100% - 2rem), 66rem); }
-.frame-dialog img { width: 100%; max-height: 75vh; object-fit: contain; background: #080d14; }
+.frame-dialog img { width: 100%; max-height: min(75vh, calc(100dvh - 10rem)); object-fit: contain; background: #080d14; }
 .dialog-toolbar { display: flex; gap: .5rem; align-items: center; padding: .65rem .8rem; }
-.dialog-toolbar strong { margin-right: auto; font-variant-numeric: tabular-nums; }
+.frame-preview-caption { display: grid; margin-right: auto; font-variant-numeric: tabular-nums; }
+.frame-preview-caption span { font-size: .75rem; color: var(--muted-foreground); }
+.frame-preview-navigation { display: flex; justify-content: space-between; gap: .5rem; padding: .65rem .8rem; }
+.frame-preview-navigation button[aria-disabled="true"] { opacity: .55; cursor: default; border-color: var(--border); }
 .admin-dialog, .narrow-page { width: min(calc(100% - 2rem), 32rem); }
 .admin-dialog { padding: 1.25rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .6rem; }
