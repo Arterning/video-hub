@@ -89,7 +89,7 @@ func (l *Library) process(ctx context.Context, video *model.Video, report func(P
 	}
 	if video.Transcode != nil && !*video.Transcode {
 		video.SourceContentType = info.sourceContentType(video.OriginalName)
-		return buildPreviews(ctx, video, source, dir, info, report)
+		return buildPreviews(ctx, video, source, source, dir, info, report)
 	}
 	canCopy, hasVideo, hasAudio := false, false, false
 	copyAudio := true
@@ -131,10 +131,10 @@ func (l *Library) process(ctx context.Context, video *model.Video, report func(P
 	if err != nil {
 		return err
 	}
-	return buildPreviews(ctx, video, playback, dir, info, report)
+	return buildPreviews(ctx, video, source, playback, dir, info, report)
 }
 
-func buildPreviews(ctx context.Context, video *model.Video, playback, dir string, info probeData, report func(ProcessingProgress)) error {
+func buildPreviews(ctx context.Context, video *model.Video, source, playback, dir string, info probeData, report func(ProcessingProgress)) error {
 	report(ProcessingProgress{Stage: "cover"})
 	for _, stream := range info.Streams {
 		if stream.Type == "video" && stream.Disposition.AttachedPicture == 0 && stream.Disposition.TimedThumbnails == 0 {
@@ -150,6 +150,11 @@ func buildPreviews(ctx context.Context, video *model.Video, playback, dir string
 		return fmt.Errorf("could not determine playback video metadata")
 	}
 	if err := capture(ctx, playback, filepath.Join(dir, CoverFile), video.Duration/10, 640); err != nil {
+		return err
+	}
+	if video.FrameMode == model.FrameModeKeyframes {
+		count, err := captureKeyframes(ctx, source, dir, report)
+		video.FrameCount = count
 		return err
 	}
 	video.FrameCount = 0

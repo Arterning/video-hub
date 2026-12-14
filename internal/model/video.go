@@ -9,6 +9,9 @@ const (
 	VideoFailed     = "failed"
 	VideoDeleted    = "deleted"
 
+	FrameModeInterval  = "interval"
+	FrameModeKeyframes = "keyframes"
+
 	DefaultFrameIntervalSeconds = 60
 )
 
@@ -23,6 +26,7 @@ type Video struct {
 	Height               int     `json:"height"`
 	Status               string  `gorm:"index:video_status_created,priority:1" json:"status"`
 	FrameCount           int     `json:"frameCount"`
+	FrameMode            string  `gorm:"not null;default:interval" json:"frameMode"`
 	FrameIntervalSeconds int     `gorm:"not null;default:60" json:"frameIntervalSeconds"`
 	// Nil preserves the processing policy for uploads created before the option existed.
 	Transcode         *bool     `json:"-"`

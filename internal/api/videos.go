@@ -57,6 +57,8 @@ func registerVideos(mux *http.ServeMux, admin *adminAuth, h *videoHandler) {
 	mux.HandleFunc("GET /api/videos/{id}/playback", h.serveMedia)
 	mux.HandleFunc("GET /api/videos/{id}/cover", h.serveMedia)
 	mux.HandleFunc("GET /api/videos/{id}/frames/{second}", h.serveMedia)
+	mux.HandleFunc("GET /api/videos/{id}/keyframes", h.serveMedia)
+	mux.HandleFunc("GET /api/videos/{id}/keyframes/{index}", h.serveMedia)
 	mux.HandleFunc("GET /api/admin/videos", admin.require(h.list))
 	mux.HandleFunc("POST /api/admin/videos", admin.require(h.upload))
 	mux.HandleFunc("GET /api/admin/videos/{id}", admin.require(h.adminDetail))
@@ -148,11 +150,25 @@ func (h *videoHandler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/videos/{id}/frames/{second}":
 		second, err := strconv.Atoi(r.PathValue("second"))
 		interval := video.ScreenshotInterval()
-		if err != nil || second < 0 || second%interval != 0 || second/interval >= video.FrameCount {
+		if video.FrameMode == model.FrameModeKeyframes || err != nil || second < 0 ||
+			second%interval != 0 || second/interval >= video.FrameCount {
 			writeError(w, http.StatusNotFound, "找不到这张截图")
 			return
 		}
 		name = media.FrameFile(second)
+	case "GET /api/videos/{id}/keyframes":
+		if video.FrameMode != model.FrameModeKeyframes {
+			writeError(w, http.StatusNotFound, "找不到关键帧截图")
+			return
+		}
+		name, contentType = media.KeyframeManifest, "application/json"
+	case "GET /api/videos/{id}/keyframes/{index}":
+		index, err := strconv.Atoi(r.PathValue("index"))
+		if video.FrameMode != model.FrameModeKeyframes || err != nil || index < 0 || index >= video.FrameCount {
+			writeError(w, http.StatusNotFound, "找不到这张截图")
+			return
+		}
+		name = media.KeyframeFile(index)
 	}
 	file, err := os.Open(filepath.Join(h.library.Directory(video.ID), name))
 	if err != nil {
@@ -178,7 +194,7 @@ func (h *videoHandler) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	video := model.Video{
 		ID: rand.Text(), Status: model.VideoQueued, Transcode: new(bool),
-		FrameIntervalSeconds: model.DefaultFrameIntervalSeconds,
+		FrameMode: model.FrameModeInterval, FrameIntervalSeconds: model.DefaultFrameIntervalSeconds,
 	}
 	dir := h.library.Directory(video.ID)
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -259,7 +275,7 @@ func readUploadPart(w http.ResponseWriter, part *multipart.Part, dir string, vid
 			writeError(w, http.StatusRequestEntityTooLarge, "视频不能超过 4 GiB")
 			return false
 		}
-	case "title", "description", "transcode", "frameIntervalSeconds":
+	case "title", "description", "transcode", "frameMode", "frameIntervalSeconds":
 		value, err := io.ReadAll(io.LimitReader(part, (16<<10)+1))
 		if err != nil {
 			writeUploadReadError(w, err)
@@ -281,6 +297,13 @@ func readUploadPart(w http.ResponseWriter, part *multipart.Part, dir string, vid
 				return false
 			}
 			video.Transcode = &transcode
+		case "frameMode":
+			mode := string(value)
+			if mode != model.FrameModeInterval && mode != model.FrameModeKeyframes {
+				writeError(w, http.StatusBadRequest, "截图模式无效")
+				return false
+			}
+			video.FrameMode = mode
 		case "frameIntervalSeconds":
 			seconds, err := strconv.ParseInt(strings.TrimSpace(string(value)), 10, 32)
 			if err != nil || seconds < 1 {

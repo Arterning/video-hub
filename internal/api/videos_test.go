@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -217,6 +218,80 @@ func TestVideoLibrary(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(library.Directory(direct.ID), media.PlaybackFile)); !os.IsNotExist(err) {
 			t.Fatalf("direct upload should have no separate playback file: %v", err)
 		}
+	})
+
+	t.Run("keyframe screenshots retain original timestamps when transcoding", func(t *testing.T) {
+		for _, executable := range []string{"ffmpeg", "ffprobe"} {
+			if _, err := exec.LookPath(executable); err != nil {
+				t.Skipf("%s is required for the media integration test", executable)
+			}
+		}
+		t.Setenv("VIDEO_HUB_FFMPEG", "")
+		t.Setenv("VIDEO_HUB_FFPROBE", "")
+		fixture := filepath.Join(dir, "keyframes.mp4")
+		output, err := exec.Command("ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+			"color=blue:size=160x90:rate=5:duration=4", "-c:v", "libx264", "-threads", "1", "-g", "50",
+			"-sc_threshold", "0", "-force_key_frames", "0,1.2,2.6", fixture).CombinedOutput()
+		if err != nil {
+			t.Fatalf("generate keyframe fixture: %v: %s", err, output)
+		}
+		content, err := os.ReadFile(fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		if err := form.WriteField("frameMode", "keyframes"); err != nil {
+			t.Fatal(err)
+		}
+		if err := form.WriteField("transcode", "true"); err != nil {
+			t.Fatal(err)
+		}
+		part, err := form.CreateFormFile("file", "keyframes.mp4")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(content); err != nil {
+			t.Fatal(err)
+		}
+		if err := form.Close(); err != nil {
+			t.Fatal(err)
+		}
+		response := request("POST", "/api/admin/videos", &body, form.FormDataContentType(), admin, nil, http.StatusAccepted)
+		var video model.Video
+		if err := json.NewDecoder(response.Body).Decode(&video); err != nil {
+			t.Fatal(err)
+		}
+		waitUntil(t, func() bool {
+			if err := db.Take(&video, "id = ?", video.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if video.Status == model.VideoFailed {
+				t.Fatal("keyframe processing failed:", video.Error)
+			}
+			return video.Status == model.VideoReady
+		})
+		if video.FrameMode != model.FrameModeKeyframes || video.FrameCount != 3 {
+			t.Fatalf("unexpected frame settings: mode %s, count %d", video.FrameMode, video.FrameCount)
+		}
+		base := "/api/videos/" + video.ID
+		response = request("GET", base+"/keyframes", nil, "", nil, nil, http.StatusOK)
+		var timestamps []float64
+		if err := json.NewDecoder(response.Body).Decode(&timestamps); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(timestamps, []float64{0, 1.2, 2.6}) {
+			t.Fatalf("unexpected keyframe timestamps: %v", timestamps)
+		}
+		for index := range timestamps {
+			response = request("GET", fmt.Sprintf("%s/keyframes/%d", base, index), nil, "", nil, nil, http.StatusOK)
+			if !bytes.HasPrefix(response.Body.Bytes(), []byte{0xff, 0xd8}) {
+				t.Fatalf("keyframe %d did not return a JPEG", index)
+			}
+		}
+		request("GET", base+"/cover", nil, "", nil, nil, http.StatusOK)
+		request("GET", base+"/keyframes/3", nil, "", nil, nil, http.StatusNotFound)
+		request("GET", base+"/frames/0", nil, "", nil, nil, http.StatusNotFound)
 	})
 
 	t.Run("visitor search paginates ready videos", func(t *testing.T) {

@@ -16,6 +16,7 @@ const stageLabels = {
   transcode: "正在转码",
   cover: "正在生成封面",
   frames: "正在生成截图",
+  keyframes: "正在提取关键帧",
 }
 
 function ProcessingStatus({ progress }: { progress: Video["progress"] }) {
@@ -23,7 +24,7 @@ function ProcessingStatus({ progress }: { progress: Video["progress"] }) {
   const determinate = progress && progress.total > 0
   const detail = determinate
     ? progress.stage === "frames" ? ` · ${progress.completed} / ${progress.total} 张` : ` · ${progress.completed}%`
-    : ""
+    : progress?.stage === "keyframes" && progress.completed > 0 ? ` · 已提取 ${progress.completed} 张` : ""
 
   return (
     <div className="upload-progress" role="status">
@@ -35,6 +36,7 @@ function ProcessingStatus({ progress }: { progress: Video["progress"] }) {
 }
 
 export function UploadPage() {
+  const [frameMode, setFrameMode] = useState<Video["frameMode"]>("interval")
   const [video, setVideo] = useState<Video>()
   const [progress, setProgress] = useState<number>()
   const [error, setError] = useState("")
@@ -71,12 +73,15 @@ export function UploadPage() {
     setProgress(0)
     const form = event.currentTarget
     const fields = new FormData(form)
-    fields.set("frameIntervalSeconds", String(Number(fields.get("frameIntervalSeconds"))))
+    if (frameMode === "interval") {
+      fields.set("frameIntervalSeconds", String(Number(fields.get("frameIntervalSeconds"))))
+    }
     const file = fields.get("file")
     try {
       if (file instanceof File && file.size > 4 * 1024 ** 3) throw new Error("视频不能超过 4 GiB")
       setVideo(await uploadVideo(fields, setProgress))
       form.reset()
+      setFrameMode("interval")
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
@@ -105,10 +110,19 @@ export function UploadPage() {
         <label>视频文件 <input className="file-input" name="file" type="file" accept="video/*,.mkv,.avi,.mov,.flv,.wmv,.ts" required /></label>
         <label>标题 <input name="title" maxLength={200} placeholder="留空时使用文件名" /></label>
         <label>简介 <textarea name="description" maxLength={4000} rows={4} /></label>
-        <label>截图间隔（秒）
-          <input name="frameIntervalSeconds" type="number" inputMode="numeric" step={1} min={1} max={2147483647}
-            defaultValue={defaultFrameIntervalSeconds} required />
+        <label>截图模式
+          <select name="frameMode" value={frameMode} onChange={(event) => setFrameMode(event.target.value as Video["frameMode"])}>
+            <option value="interval">固定间隔</option>
+            <option value="keyframes">智能截图</option>
+          </select>
         </label>
+        <div hidden={frameMode !== "interval"}>
+          <label>截图间隔（秒）
+            <input name="frameIntervalSeconds" type="number" inputMode="numeric" step={1} min={1} max={2147483647}
+              defaultValue={defaultFrameIntervalSeconds} disabled={frameMode !== "interval"} required />
+          </label>
+        </div>
+        {frameMode === "keyframes" && <p className="page-subtitle">按原视频的编码关键帧截图，张数取决于视频的编码设置。</p>}
         <div>
           <label className="transcode-option">
             <input name="transcode" type="checkbox" value="true" aria-describedby="transcode-hint" />

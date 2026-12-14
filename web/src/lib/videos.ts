@@ -11,12 +11,13 @@ export type Video = {
   height: number
   status: "queued" | "processing" | "ready" | "failed"
   frameCount: number
+  frameMode: "interval" | "keyframes"
   frameIntervalSeconds: number
   createdAt: string
   updatedAt: string
   processError?: string
   progress?: {
-    stage: "probe" | "remux" | "transcode" | "cover" | "frames"
+    stage: "probe" | "remux" | "transcode" | "cover" | "frames" | "keyframes"
     completed: number
     total: number
   }
@@ -41,12 +42,15 @@ export function mediaURL(id: string, asset: string) {
   return apiURL(`/api/videos/${id}/${asset}`)
 }
 
-export function timestamp(seconds: number) {
+export function timestamp(seconds: number, showMilliseconds = false) {
+  const milliseconds = showMilliseconds ? Math.round(seconds * 1000) : 0
+  if (showMilliseconds) seconds = Math.floor(milliseconds / 1000)
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor(seconds / 60) % 60
   const remaining = Math.floor(seconds % 60)
   const padded = [minutes, remaining].map((value) => String(value).padStart(2, "0")).join(":")
-  return hours ? `${hours}:${padded}` : padded
+  const time = hours ? `${hours}:${padded}` : padded
+  return showMilliseconds ? `${time}.${String(milliseconds % 1000).padStart(3, "0")}` : time
 }
 
 export function uploadVideo(form: FormData, onProgress: (percent: number) => void) {
