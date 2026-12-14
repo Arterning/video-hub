@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"go-quick/internal/account"
 	"go-quick/internal/database"
 	"go-quick/internal/media"
 	"go-quick/internal/model"
@@ -24,8 +25,6 @@ func TestVideoLibrary(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GO_QUICK_DB", filepath.Join(dir, "test.db"))
 	t.Setenv("VIDEO_HUB_MEDIA_DIR", filepath.Join(dir, "media"))
-	t.Setenv("VIDEO_HUB_ADMIN_USERNAME", "admin")
-	t.Setenv("VIDEO_HUB_ADMIN_PASSWORD", "test-password")
 	db, path, err := database.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -35,6 +34,9 @@ func TestVideoLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	if created, err := account.CreateAdmin(db, "admin", "test-password"); err != nil || !created {
+		t.Fatalf("initialize test administrator: created=%v, err=%v", created, err)
+	}
 	library, err := media.Start(db, path)
 	if err != nil {
 		t.Fatal(err)

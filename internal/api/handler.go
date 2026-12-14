@@ -23,7 +23,9 @@ type Health struct {
 
 func NewHandler(db *gorm.DB, library *media.Library) http.Handler {
 	mux := http.NewServeMux()
-	admin := newAdminAuth()
+	admin := newAdminAuth(db)
+	mux.HandleFunc("GET /api/admin/setup", admin.setupStatus)
+	mux.HandleFunc("POST /api/admin/setup", admin.setup)
 	mux.HandleFunc("POST /api/admin/login", admin.login)
 	mux.HandleFunc("POST /api/admin/logout", admin.logout)
 	mux.HandleFunc("GET /api/admin/session", admin.session)

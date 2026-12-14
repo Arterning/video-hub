@@ -11,7 +11,10 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     server: {
       proxy: {
-        "/api": env.GO_QUICK_API_URL || "http://127.0.0.1:34115",
+        "/api": {
+          target: env.GO_QUICK_API_URL || "http://127.0.0.1:34115",
+          changeOrigin: false,
+        },
       },
     },
     resolve: {

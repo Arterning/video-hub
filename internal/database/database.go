@@ -25,19 +25,16 @@ func Open() (*gorm.DB, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("open SQLite database: %w", err)
 	}
-	if err := db.AutoMigrate(&model.AppSetting{}, &model.Video{}); err != nil {
-		sqlDB, _ := db.DB()
-		if sqlDB != nil {
-			_ = sqlDB.Close()
-		}
-		return nil, "", fmt.Errorf("migrate database: %w", err)
-	}
 	// A single connection serializes writes from HTTP handlers and the media worker.
 	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, "", err
 	}
 	sqlDB.SetMaxOpenConns(1)
+	if err := db.AutoMigrate(&model.AppSetting{}, &model.Video{}, &model.User{}); err != nil {
+		_ = sqlDB.Close()
+		return nil, "", fmt.Errorf("migrate database: %w", err)
+	}
 	return db, path, nil
 }
 

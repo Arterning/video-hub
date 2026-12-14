@@ -4,20 +4,18 @@
 
 ## 在 Windows 本地运行
 
-安装 Go、Node.js 和 pnpm，并将 FFmpeg 和 FFprobe 加入 PATH。在当前 PowerShell 会话中配置管理员密码，再启动开发环境：
+安装 Go、Node.js 和 pnpm，并将 FFmpeg 和 FFprobe 加入 PATH。在 PowerShell 中启动开发环境：
 
 ```powershell
-$videoHubPassword = Read-Host '设置管理员密码' -AsSecureString
-$env:VIDEO_HUB_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', $videoHubPassword).Password
 .\dev.bat
 ```
 
-打开 `http://127.0.0.1:5173`，从右上角进入管理员登录。默认账号是 `admin`。部署时设置相同的环境变量，并通过同一个站点访问前端和 `/api`。管理员会话有效期为 24 小时，服务重启后需要重新登录。
+打开 `http://127.0.0.1:5173`，点击右上角的「管理员登录」。如果还没有管理员，填写账号、密码和确认密码后，点击「创建并登录」。管理员账号保存在 SQLite 的 `users` 表。已有账号时，直接用原账号登录。
+
+首次设置请在运行视频库的电脑上通过本机地址完成。直接运行已嵌入前端的 Go 服务时，默认地址是 `http://127.0.0.1:34115/admin/login`。设置完成后可以按部署配置通过网络访问，前端和 `/api` 应使用同一个站点。管理员会话有效期为 24 小时，服务重启后需要重新登录。
 
 | 环境变量 | 用途 |
 | --- | --- |
-| `VIDEO_HUB_ADMIN_PASSWORD` | 设置管理员密码。未配置时只能匿名浏览。 |
-| `VIDEO_HUB_ADMIN_USERNAME` | 可选，覆盖默认账号 `admin`。 |
 | `VIDEO_HUB_MEDIA_DIR` | 可选，媒体目录，默认为数据库所在目录的 `video-hub-media` 子目录。 |
 | `VIDEO_HUB_FFMPEG`、`VIDEO_HUB_FFPROBE` | 可选，可执行文件的完整路径。默认从 PATH 查找。 |
 | `VIDEO_HUB_SECURE_COOKIE` | 通过 HTTPS 反向代理部署时设为 `1`。 |
@@ -82,7 +80,7 @@ If the schema error persists and XWayland is available, try the X11 backend for 
 
 ## HTTP API
 
-Public video routes are under `/api/videos`. Video management routes are under `/api/admin/videos`, and all routes under `/api/settings` require an administrator session. GORM migrates the `app_settings` and `videos` tables at startup.
+Public video routes are under `/api/videos`. Video management routes are under `/api/admin/videos`, and all routes under `/api/settings` require an administrator session. GORM migrates the `app_settings`, `videos`, and `users` tables at startup.
 
 The frontend uses same-origin `/api` requests by default. Set `VITE_API_BASE_URL` at frontend build time when the API is hosted on a separate origin, and configure `GO_QUICK_CORS_ORIGINS` on the Go server as a comma-separated allowlist of frontend origins. In a same-origin B/S deployment, route `/api` to Go with the web server or reverse proxy; CORS is not needed in that setup.
 
