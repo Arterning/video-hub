@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import { Check, LoaderCircle, Plus, Save, Settings2, Trash2 } from "lucide-react"
 import { api, type AppSetting } from "@/lib/api"
@@ -13,18 +13,14 @@ export function SettingsPage() {
   const [error, setError] = useState("")
   const [message, setMessage] = useState("")
 
-  const load = useCallback(async () => {
-    setError("")
-    try {
-      setSettings(await api<AppSetting[]>("/api/settings"))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "读取设置失败")
-    } finally {
-      setLoading(false)
-    }
+  useEffect(() => {
+    const controller = new AbortController()
+    void api<AppSetting[]>("/api/settings", { signal: controller.signal })
+      .then((items) => { if (!controller.signal.aborted) setSettings(items) })
+      .catch((cause: Error) => { if (!controller.signal.aborted) setError(cause.message) })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
   }, [])
-
-  useEffect(() => { void load() }, [load])
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -35,8 +31,8 @@ export function SettingsPage() {
       await api<AppSetting>("/api/settings", { method: "POST", body: JSON.stringify({ key, value }) })
       setKey("")
       setValue("")
-      setMessage("设置已保存到 SQLite。")
-      await load()
+      setMessage("设置已保存。")
+      setSettings(await api<AppSetting[]>("/api/settings"))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存设置失败")
     } finally {
@@ -62,9 +58,7 @@ export function SettingsPage() {
   return (
     <main className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
       <header className="mb-7">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">系统配置</p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">设置</h1>
-        <p className="mt-2 text-sm text-muted-foreground">用一个简单的键值表演示 React 表单、HTTP API、GORM 和 SQLite 的完整读写流程。</p>
+        <h1 className="page-title">系统设置</h1>
       </header>
 
       {error && <p role="alert" className="mb-4 rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"go-quick/internal/media"
 	"go-quick/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -20,12 +21,17 @@ type Health struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
-func NewHandler(db *gorm.DB) http.Handler {
+func NewHandler(db *gorm.DB, library *media.Library) http.Handler {
 	mux := http.NewServeMux()
+	admin := newAdminAuth()
+	mux.HandleFunc("POST /api/admin/login", admin.login)
+	mux.HandleFunc("POST /api/admin/logout", admin.logout)
+	mux.HandleFunc("GET /api/admin/session", admin.session)
+	registerVideos(mux, admin, &videoHandler{db: db, library: library})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, Health{Name: "Go Quick", Status: "ok", Database: "SQLite (pure Go)", Timestamp: time.Now().UTC()})
+		writeJSON(w, http.StatusOK, Health{Name: "Video Hub", Status: "ok", Database: "SQLite (pure Go)", Timestamp: time.Now().UTC()})
 	})
-	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/settings", admin.require(func(w http.ResponseWriter, r *http.Request) {
 		var settings []model.AppSetting
 		if err := db.Order("key ASC").Find(&settings).Error; err != nil {
 			writeError(w, http.StatusInternalServerError, "could not load settings")
@@ -35,8 +41,8 @@ func NewHandler(db *gorm.DB) http.Handler {
 			settings = []model.AppSetting{}
 		}
 		writeJSON(w, http.StatusOK, settings)
-	})
-	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("POST /api/settings", admin.require(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
@@ -67,8 +73,8 @@ func NewHandler(db *gorm.DB) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, setting)
-	})
-	mux.HandleFunc("DELETE /api/settings/{key}", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("DELETE /api/settings/{key}", admin.require(func(w http.ResponseWriter, r *http.Request) {
 		result := db.Delete(&model.AppSetting{}, "key = ?", r.PathValue("key"))
 		if result.Error != nil {
 			writeError(w, http.StatusInternalServerError, "could not delete setting")
@@ -79,8 +85,8 @@ func NewHandler(db *gorm.DB) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
-	return mux
+	}))
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, value any) bool {

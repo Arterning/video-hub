@@ -12,6 +12,7 @@ import (
 
 	"go-quick/internal/api"
 	"go-quick/internal/database"
+	"go-quick/internal/media"
 	"go-quick/internal/webui"
 	"gorm.io/gorm"
 )
@@ -22,6 +23,7 @@ type Server struct {
 	server       *http.Server
 	Errors       chan error
 	db           *gorm.DB
+	library      *media.Library
 	closeOnce    sync.Once
 	closeErr     error
 }
@@ -48,11 +50,17 @@ func StartEphemeral() (*Server, error) {
 }
 
 func serve(listener net.Listener, db *gorm.DB, dbPath string) (*Server, error) {
+	library, err := media.Start(db, dbPath)
+	if err != nil {
+		_ = listener.Close()
+		return nil, err
+	}
 	origins := strings.Split(os.Getenv("GO_QUICK_CORS_ORIGINS"), ",")
-	apiHandler := api.WithCORS(api.NewHandler(db), origins)
+	apiHandler := api.WithCORS(api.NewHandler(db, library), origins)
 	handler, err := webui.NewHandler(apiHandler)
 	if err != nil {
 		_ = listener.Close()
+		library.Close()
 		return nil, err
 	}
 	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
@@ -62,6 +70,7 @@ func serve(listener net.Listener, db *gorm.DB, dbPath string) (*Server, error) {
 		server:       httpServer,
 		Errors:       make(chan error, 1),
 		db:           db,
+		library:      library,
 	}
 	go func() {
 		server.Errors <- httpServer.Serve(listener)
@@ -73,6 +82,10 @@ func serve(listener net.Listener, db *gorm.DB, dbPath string) (*Server, error) {
 func (s *Server) Close(ctx context.Context) error {
 	s.closeOnce.Do(func() {
 		s.closeErr = s.server.Shutdown(ctx)
+		if s.closeErr != nil {
+			_ = s.server.Close()
+		}
+		s.library.Close()
 		if err := closeDB(s.db); s.closeErr == nil {
 			s.closeErr = err
 		}

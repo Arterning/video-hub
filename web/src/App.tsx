@@ -1,61 +1,99 @@
-import type { ReactNode } from "react"
-import { Navigate, NavLink, Outlet, Route, Routes } from "react-router"
-import { Home, Moon, Settings2, Sun, Zap } from "lucide-react"
+import { useEffect, useState } from "react"
+import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router"
+import { Film, Moon, Sun } from "lucide-react"
 import { useTheme } from "@/components/theme-provider"
+import { api, sessionExpired } from "@/lib/api"
+import { useAdminSession } from "@/lib/admin-session"
 import { HomePage } from "@/pages/home-page"
+import { LoginPage } from "@/pages/login-page"
 import { SettingsPage } from "@/pages/settings-page"
+import { AdminVideosPage, UploadPage } from "@/pages/admin-videos-page"
+import { VideoPage } from "@/pages/video-page"
 
 export default function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
-        <Route path="settings" element={<SettingsPage />} />
+        <Route path="videos/:id" element={<VideoPage />} />
+        <Route path="admin/login" element={<LoginPage />} />
+        <Route element={<AdminOnly />}>
+          <Route path="admin/videos" element={<AdminVideosPage />} />
+          <Route path="admin/upload" element={<UploadPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+        </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   )
 }
 
-function AppShell() {
-  const { theme, setTheme } = useTheme()
-  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
-
-  return (
-    <div className="min-h-svh bg-background text-foreground">
-      <header className="border-b border-border bg-card">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-7 px-5 sm:px-8">
-          <NavLink to="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <span className="grid size-8 place-items-center rounded-xl bg-primary text-primary-foreground"><Zap size={17} /></span>
-            Go Quick
-          </NavLink>
-          <nav className="flex h-full items-center gap-1">
-            <NavItem to="/" icon={<Home size={15} />} label="首页" end />
-            <NavItem to="/settings" icon={<Settings2 size={15} />} label="设置" />
-          </nav>
-          <button
-            type="button"
-            onClick={() => setTheme(dark ? "light" : "dark")}
-            aria-label={dark ? "切换到浅色模式" : "切换到深色模式"}
-            title={dark ? "浅色模式" : "深色模式"}
-            className="ml-auto grid size-9 place-items-center rounded-xl border border-border text-muted-foreground transition hover:bg-accent hover:text-accent-foreground"
-          >
-            {dark ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
-        </div>
-      </header>
-      <Outlet />
-      <footer className="mx-auto max-w-6xl px-5 pb-8 pt-3 text-center text-xs text-muted-foreground sm:px-8">
-        Go Quick · Go HTTP API + React + Wails
-      </footer>
-    </div>
-  )
+function AdminOnly() {
+  const session = useAdminSession()
+  const location = useLocation()
+  if (session.signedIn === null) return <main className="page-shell" role="status">正在检查登录状态…</main>
+  if (!session.signedIn) {
+    return <Navigate to="/admin/login" replace state={{ next: location.pathname + location.search }} />
+  }
+  return <Outlet context={session} />
 }
 
-function NavItem({ to, icon, label, end = false }: { to: string; icon: ReactNode; label: string; end?: boolean }) {
+function AppShell() {
+  const navigate = useNavigate()
+  const { theme, setTheme } = useTheme()
+  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+  const [signedIn, setSignedIn] = useState<boolean | null>(null)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const expire = () => setSignedIn(false)
+    window.addEventListener(sessionExpired, expire)
+    void api<{ authenticated: boolean }>("/api/admin/session", { signal: controller.signal })
+      .then(({ authenticated }) => setSignedIn(authenticated))
+      .catch(() => { if (!controller.signal.aborted) setSignedIn(false) })
+    return () => {
+      controller.abort()
+      window.removeEventListener(sessionExpired, expire)
+    }
+  }, [])
+
+  async function logout() {
+    setError("")
+    try {
+      await api<void>("/api/admin/logout", { method: "POST" })
+      setSignedIn(false)
+      void navigate("/", { replace: true })
+    } catch (cause) {
+      setError((cause as Error).message)
+    }
+  }
+
   return (
-    <NavLink to={to} end={end} className={({ isActive }) => `flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition ${isActive ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"}`}>
-      {icon}{label}
-    </NavLink>
+    <>
+      <header className="site-header">
+        <div className="site-header-inner">
+          <Link to="/" className="site-brand">
+            <span className="site-brand-icon"><Film size={19} /></span>
+            视频库
+          </Link>
+          <nav className="site-nav" aria-label="主导航">
+            {signedIn ? (
+              <>
+                <NavLink to="/admin/videos">视频管理</NavLink>
+                <NavLink to="/settings">系统设置</NavLink>
+                <button type="button" onClick={() => void logout()}>退出</button>
+              </>
+            ) : <NavLink to="/admin/login">管理员登录</NavLink>}
+            <button type="button" className="theme-toggle" aria-label={dark ? "使用浅色主题" : "使用深色主题"}
+              onClick={() => setTheme(dark ? "light" : "dark")}>
+              {dark ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+          </nav>
+        </div>
+      </header>
+      {error && <p className="page-shell form-error" role="alert">{error}</p>}
+      <Outlet context={{ signedIn, setSignedIn }} />
+    </>
   )
 }

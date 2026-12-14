@@ -1,83 +1,92 @@
-import { useCallback, useEffect, useState } from "react"
-import type { ReactNode } from "react"
-import { Activity, ArrowRight, Check, Database, LoaderCircle, RefreshCw, Settings2, Waypoints } from "lucide-react"
-import { Link } from "react-router"
-import { Button } from "@/components/ui/button"
-import { api, type Health } from "@/lib/api"
+import { useEffect, useState } from "react"
+import type { FormEvent } from "react"
+import { Link, useSearchParams } from "react-router"
+import { ArrowUpRight, ChevronLeft, ChevronRight, Film, Search } from "lucide-react"
+import { api } from "@/lib/api"
+import { mediaURL, timestamp, videoURL } from "@/lib/videos"
+import type { VideoPage } from "@/lib/videos"
 
 export function HomePage() {
-  const [health, setHealth] = useState<Health | null>(null)
+  const [params, setParams] = useSearchParams()
+  const query = params.get("q") ?? ""
+  const page = params.get("page") ?? "1"
+  const [result, setResult] = useState<VideoPage>()
   const [error, setError] = useState("")
-  const [loading, setLoading] = useState(false)
 
-  const refresh = useCallback(async () => {
-    setLoading(true)
-    setError("")
-    try {
-      setHealth(await api<Health>("/api/health"))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "无法连接 Go 服务")
-      setHealth(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  useEffect(() => {
+    const controller = new AbortController()
+    const search = new URLSearchParams({ q: query, page })
+    void api<VideoPage>(`/api/videos?${search}`, { signal: controller.signal })
+      .then((data) => { setError(""); setResult(data) })
+      .catch((cause: Error) => {
+        if (!controller.signal.aborted) { setResult(undefined); setError(cause.message) }
+      })
+    return () => controller.abort()
+  }, [query, page])
 
-  useEffect(() => { void refresh() }, [refresh])
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = String(new FormData(event.currentTarget).get("q") ?? "").trim()
+    setParams(value ? { q: value } : {})
+  }
+
+  function pageURL(next: number) {
+    const search = new URLSearchParams({ page: String(next) })
+    if (query) search.set("q", query)
+    return `/?${search}`
+  }
 
   return (
-    <main className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
-      <section className="overflow-hidden rounded-3xl border border-border bg-card">
-        <div className="grid gap-8 p-7 sm:p-10 lg:grid-cols-[1.25fr_.75fr] lg:items-center">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.17em] text-primary">通用应用骨架</p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">一套 HTTP API，运行在桌面与浏览器</h1>
-            <p className="mt-4 max-w-2xl text-sm leading-7 text-muted-foreground">
-              Go 负责 API、数据持久化和应用生命周期；React 页面通过 HTTP 与 Go 通信。Wails 桌面入口和独立 Web 服务共享同一套应用层。
-            </p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Link to="/settings" className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90">
-                打开系统设置<ArrowRight size={15} />
-              </Link>
-              <Button variant="outline" onClick={() => void refresh()} disabled={loading} className="h-10 gap-2 rounded-xl">
-                {loading ? <LoaderCircle className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                检查服务
-              </Button>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-background p-5">
-            <div className="flex items-center gap-3">
-              <div className={`grid size-10 place-items-center rounded-xl ${health ? "bg-emerald-500/10 text-emerald-600" : error ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
-                {health ? <Check size={19} /> : <Activity size={19} />}
-              </div>
-              <div>
-                <p className="text-sm font-semibold">HTTP 服务状态</p>
-                <p className="text-xs text-muted-foreground">{loading ? "正在连接…" : health ? "运行正常" : error ? "连接失败" : "等待检查"}</p>
-              </div>
-            </div>
-            {health && <div className="mt-5 space-y-3 border-t border-border pt-4"><HealthRow label="服务" value={health.name} /><HealthRow label="数据库" value={health.database} /><HealthRow label="状态" value={health.status} /></div>}
-            {error && <p role="alert" className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}。请先启动 Go 服务。</p>}
-          </div>
+    <main className="page-shell">
+      <div className="collection-header">
+        <div>
+          <h1 className="page-title">全部视频</h1>
+          {result && <p className="page-subtitle">{query ? "搜索结果" : "视频库"} · {result.total} 个视频</p>}
         </div>
-      </section>
+        <form className="search-box" onSubmit={search}>
+          <Search size={18} aria-hidden="true" />
+          <input key={query} type="search" name="q" defaultValue={query} placeholder="搜索标题或文件名" aria-label="搜索视频" />
+          <button type="submit">搜索</button>
+        </form>
+      </div>
 
-      <section className="mt-7">
-        <div className="mb-4"><h2 className="text-lg font-semibold">骨架包含的通用能力</h2><p className="mt-1 text-sm text-muted-foreground">保留启动、通信和数据层示例，不预置具体产品逻辑。</p></div>
-        <div className="grid gap-4 md:grid-cols-3">
-          <Feature icon={<Waypoints size={18} />} title="HTTP 应用层" text="桌面、浏览器和单独部署的前端都调用相同 API。" />
-          <Feature icon={<Database size={18} />} title="GORM + SQLite" text="纯 Go SQLite 驱动，无需 CGO；启动时自动迁移系统配置表。" />
-          <Feature icon={<Settings2 size={18} />} title="可运行的设置页" text="配置项通过 API 保存到本地数据库，可用于验证完整数据流。" />
-        </div>
-      </section>
+      {error ? <p className="form-error" role="alert">{error}</p>
+        : !result ? <p role="status" className="page-subtitle">正在加载视频…</p>
+        : result.items.length === 0 ? (
+          <div className="empty-state">
+            <Film size={26} />
+            <h2>{query ? "没有找到相关视频" : "视频库还是空的"}</h2>
+            {query && <Link to="/">清除搜索</Link>}
+          </div>
+        ) : (
+          <ul className="video-grid">
+            {result.items.map((video) => (
+              <li key={video.id}>
+                <Link className="video-card" to={videoURL(video.id)} target="_blank" rel="noopener"
+                  aria-label={`${video.title}（在新标签页打开）`}>
+                  <div className="video-card-image">
+                    <img src={mediaURL(video.id, "cover")} alt="" loading="lazy" decoding="async" />
+                    <span className="video-duration">{timestamp(video.duration)}</span>
+                  </div>
+                  <div className="video-card-text">
+                    <div>
+                      <h2>{video.title}</h2>
+                      <time dateTime={video.createdAt}>{new Date(video.createdAt).toLocaleDateString("zh-CN")}</time>
+                    </div>
+                    <ArrowUpRight size={17} aria-hidden="true" />
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      {result && result.pages > 1 && (
+        <nav className="pagination" aria-label="视频列表分页">
+          {result.page > 1 && <Link className="secondary-action" to={pageURL(result.page - 1)}><ChevronLeft size={16} />上一页</Link>}
+          <span>第 {result.page} / {result.pages} 页</span>
+          {result.page < result.pages && <Link className="secondary-action" to={pageURL(result.page + 1)}>下一页<ChevronRight size={16} /></Link>}
+        </nav>
+      )}
     </main>
   )
-}
-
-function HealthRow({ label, value }: { label: string; value: string }) {
-  return <div className="flex items-center justify-between gap-4 text-xs"><span className="text-muted-foreground">{label}</span><span className="font-medium">{value}</span></div>
-}
-
-function Feature({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
-  return <article className="rounded-2xl border border-border bg-card p-5"><div className="grid size-9 place-items-center rounded-xl bg-primary/10 text-primary">{icon}</div><h3 className="mt-4 text-sm font-semibold">{title}</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">{text}</p></article>
 }
