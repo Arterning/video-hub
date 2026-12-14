@@ -104,6 +104,13 @@ export function UploadPage() {
         <label>视频文件 <input className="file-input" name="file" type="file" accept="video/*,.mkv,.avi,.mov,.flv,.wmv,.ts" required /></label>
         <label>标题 <input name="title" maxLength={200} placeholder="留空时使用文件名" /></label>
         <label>简介 <textarea name="description" maxLength={4000} rows={4} /></label>
+        <div>
+          <label className="transcode-option">
+            <input name="transcode" type="checkbox" value="true" aria-describedby="transcode-hint" />
+            转码为 H.264 MP4
+          </label>
+          <p id="transcode-hint" className="page-subtitle">默认直接播放原文件。需要兼容更多浏览器时可以勾选，处理时间会更长。</p>
+        </div>
         {progress !== undefined && (
           <div role="status" className="upload-progress">
             <span>{progress < 100 ? `正在上传 ${progress}%` : "服务器正在保存文件…"}</span>

@@ -142,6 +142,9 @@ func (h *videoHandler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	switch r.Pattern {
 	case "GET /api/videos/{id}/playback":
 		name, contentType = media.PlaybackFile, "video/mp4"
+		if video.SourceContentType != "" {
+			name, contentType = media.SourceFile, video.SourceContentType
+		}
 	case "GET /api/videos/{id}/frames/{second}":
 		second, err := strconv.Atoi(r.PathValue("second"))
 		if err != nil || second < 0 || second%media.FrameInterval != 0 || second/media.FrameInterval >= video.FrameCount {
@@ -172,7 +175,7 @@ func (h *videoHandler) upload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "请选择要上传的视频")
 		return
 	}
-	video := model.Video{ID: rand.Text(), Status: model.VideoQueued}
+	video := model.Video{ID: rand.Text(), Status: model.VideoQueued, Transcode: new(bool)}
 	dir := h.library.Directory(video.ID)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		writeError(w, http.StatusInternalServerError, "无法创建上传目录")
@@ -231,7 +234,7 @@ func readUploadPart(w http.ResponseWriter, part *multipart.Part, dir string, vid
 			writeError(w, http.StatusBadRequest, "每次请选择一个视频文件")
 			return false
 		}
-		// Strip separators from browsers on either platform. The name is display metadata only.
+		// Strip separators from either platform. The uploaded name is never used as a disk path.
 		video.OriginalName = strings.TrimSpace(filepath.Base(strings.ReplaceAll(part.FileName(), "\\", "/")))
 		file, err := os.OpenFile(filepath.Join(dir, media.SourceFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -252,7 +255,7 @@ func readUploadPart(w http.ResponseWriter, part *multipart.Part, dir string, vid
 			writeError(w, http.StatusRequestEntityTooLarge, "视频不能超过 4 GiB")
 			return false
 		}
-	case "title", "description":
+	case "title", "description", "transcode":
 		value, err := io.ReadAll(io.LimitReader(part, (16<<10)+1))
 		if err != nil {
 			writeUploadReadError(w, err)
@@ -262,10 +265,18 @@ func readUploadPart(w http.ResponseWriter, part *multipart.Part, dir string, vid
 			writeError(w, http.StatusBadRequest, "视频标题或简介过长")
 			return false
 		}
-		if part.FormName() == "title" {
+		switch part.FormName() {
+		case "title":
 			video.Title = string(value)
-		} else {
+		case "description":
 			video.Description = string(value)
+		case "transcode":
+			transcode, err := strconv.ParseBool(string(value))
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "转码选项无效")
+				return false
+			}
+			video.Transcode = &transcode
 		}
 	default:
 		writeError(w, http.StatusBadRequest, "上传表单包含未知字段")

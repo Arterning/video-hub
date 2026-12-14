@@ -29,16 +29,54 @@ func FrameFile(second int) string {
 
 type probeData struct {
 	Streams []struct {
-		Type     string `json:"codec_type"`
-		Codec    string `json:"codec_name"`
-		Pixel    string `json:"pix_fmt"`
-		Duration string `json:"duration"`
-		Width    int    `json:"width"`
-		Height   int    `json:"height"`
+		Type        string `json:"codec_type"`
+		Codec       string `json:"codec_name"`
+		Pixel       string `json:"pix_fmt"`
+		Duration    string `json:"duration"`
+		Width       int    `json:"width"`
+		Height      int    `json:"height"`
+		Disposition struct {
+			AttachedPicture int `json:"attached_pic"`
+			TimedThumbnails int `json:"timed_thumbnails"`
+		} `json:"disposition"`
 	} `json:"streams"`
 	Format struct {
+		Name     string `json:"format_name"`
 		Duration string `json:"duration"`
+		Tags     struct {
+			MajorBrand string `json:"major_brand"`
+		} `json:"tags"`
 	} `json:"format"`
+}
+
+func (info probeData) sourceContentType(originalName string) string {
+	format, _, _ := strings.Cut(info.Format.Name, ",")
+	switch format {
+	case "mov":
+		if strings.TrimSpace(info.Format.Tags.MajorBrand) == "qt" {
+			return "video/quicktime"
+		}
+		return "video/mp4"
+	case "matroska", "webm":
+		if format == "webm" || strings.EqualFold(filepath.Ext(originalName), ".webm") {
+			return "video/webm"
+		}
+		return "video/x-matroska"
+	case "avi":
+		return "video/x-msvideo"
+	case "mpegts":
+		return "video/mp2t"
+	case "mpeg":
+		return "video/mpeg"
+	case "flv":
+		return "video/x-flv"
+	case "asf":
+		return "video/x-ms-asf"
+	case "ogg":
+		return "video/ogg"
+	default:
+		return "application/octet-stream"
+	}
 }
 
 func (l *Library) process(ctx context.Context, video *model.Video, report func(ProcessingProgress)) error {
@@ -49,11 +87,15 @@ func (l *Library) process(ctx context.Context, video *model.Video, report func(P
 	if err != nil {
 		return err
 	}
+	if video.Transcode != nil && !*video.Transcode {
+		video.SourceContentType = info.sourceContentType(video.OriginalName)
+		return buildPreviews(ctx, video, source, dir, info, report)
+	}
 	canCopy, hasVideo, hasAudio := false, false, false
 	copyAudio := true
 	duration := parseDuration(info.Format.Duration)
 	for _, stream := range info.Streams {
-		if stream.Type == "video" && !hasVideo {
+		if stream.Type == "video" && stream.Disposition.AttachedPicture == 0 && stream.Disposition.TimedThumbnails == 0 && !hasVideo {
 			hasVideo = true
 			canCopy = stream.Codec == "h264" && stream.Pixel == "yuv420p"
 			if duration == 0 {
@@ -69,32 +111,33 @@ func (l *Library) process(ctx context.Context, video *model.Video, report func(P
 		return fmt.Errorf("source contains no video")
 	}
 	args := []string{"-i", source, "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1"}
-	if canCopy && copyAudio {
+	prepared := false
+	if video.Transcode == nil && canCopy && copyAudio {
 		err = preparePlayback(ctx, "remux", duration, report, append(args, "-c", "copy", "-movflags", "+faststart", playback)...)
-		if err == nil {
-			return buildPreviews(ctx, video, playback, dir, report)
-		}
+		prepared = err == nil
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 	}
-	err = preparePlayback(ctx, "transcode", duration, report, append(args, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-movflags", "+faststart", playback)...)
+	if !prepared {
+		err = preparePlayback(ctx, "transcode", duration, report, append(args, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+			"-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-movflags", "+faststart", playback)...)
+		if err != nil {
+			return err
+		}
+	}
+	info, err = probe(ctx, playback)
 	if err != nil {
 		return err
 	}
-	return buildPreviews(ctx, video, playback, dir, report)
+	return buildPreviews(ctx, video, playback, dir, info, report)
 }
 
-func buildPreviews(ctx context.Context, video *model.Video, playback, dir string, report func(ProcessingProgress)) error {
+func buildPreviews(ctx context.Context, video *model.Video, playback, dir string, info probeData, report func(ProcessingProgress)) error {
 	report(ProcessingProgress{Stage: "cover"})
-	info, err := probe(ctx, playback)
-	if err != nil {
-		return err
-	}
 	for _, stream := range info.Streams {
-		if stream.Type == "video" {
+		if stream.Type == "video" && stream.Disposition.AttachedPicture == 0 && stream.Disposition.TimedThumbnails == 0 {
 			video.Width, video.Height = stream.Width, stream.Height
 			video.Duration = parseDuration(stream.Duration)
 			break

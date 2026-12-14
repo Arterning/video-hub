@@ -17,6 +17,7 @@ function VideoDetails({ id }: { id: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [video, setVideo] = useState<Video>()
   const [error, setError] = useState("")
+  const [playbackError, setPlaybackError] = useState(false)
   const [preview, setPreview] = useState<number | null>(null)
   const [visibleFrames, setVisibleFrames] = useState(framePageSize)
 
@@ -47,7 +48,9 @@ function VideoDetails({ id }: { id: string }) {
             <h1 className="page-title">{video.title}</h1>
             <p className="page-subtitle">{timestamp(video.duration)} · {new Date(video.createdAt).toLocaleDateString("zh-CN")}</p>
             <video ref={player} className="player" src={mediaURL(id, "playback")} poster={mediaURL(id, "cover")}
-              preload="metadata" controls playsInline tabIndex={0} />
+              preload="metadata" controls playsInline tabIndex={0}
+              onError={() => setPlaybackError(true)} onLoadedMetadata={() => setPlaybackError(false)} />
+            {playbackError && <p className="form-error" role="alert">视频加载失败或格式不受当前浏览器支持。仍可查看下方截图。</p>}
             {video.description && <p className="video-description">{video.description}</p>}
             <section className="frames-section">
               <div className="section-heading"><h2>分钟截图</h2><span>{video.frameCount} 张</span></div>

@@ -159,7 +159,8 @@ func (l *Library) finish(ctx context.Context, video model.Video, jobErr error) {
 	l.active, l.cancel = "", nil
 	l.progress = ProcessingProgress{}
 	updates := map[string]any{"status": model.VideoReady, "duration": video.Duration,
-		"width": video.Width, "height": video.Height, "frame_count": video.FrameCount, "error": ""}
+		"width": video.Width, "height": video.Height, "frame_count": video.FrameCount,
+		"source_content_type": video.SourceContentType, "error": ""}
 	if ctx.Err() != nil {
 		updates = map[string]any{"status": model.VideoQueued}
 	} else if jobErr != nil {

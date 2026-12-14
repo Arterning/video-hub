@@ -103,35 +103,48 @@ func TestVideoLibrary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var body bytes.Buffer
-		form := multipart.NewWriter(&body)
-		file, err := form.CreateFormFile("file", "原始视频.avi")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := file.Write(content); err != nil {
-			t.Fatal(err)
-		}
-		if err := form.Close(); err != nil {
-			t.Fatal(err)
-		}
-		upload := request("POST", "/api/admin/videos", &body, form.FormDataContentType(), admin, nil, http.StatusAccepted)
-		var video model.Video
-		if err := json.NewDecoder(upload.Body).Decode(&video); err != nil {
-			t.Fatal(err)
-		}
-		if video.Title != "原始视频" {
-			t.Fatalf("default title = %q", video.Title)
-		}
-		waitUntil(t, func() bool {
-			if err := db.Take(&video, "id = ?", video.ID).Error; err != nil {
+		uploadVideo := func(transcode bool) model.Video {
+			t.Helper()
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			if transcode {
+				if err := form.WriteField("transcode", "true"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file, err := form.CreateFormFile("file", "原始视频.avi")
+			if err != nil {
 				t.Fatal(err)
 			}
-			if video.Status == model.VideoFailed {
-				t.Fatal("video processing failed")
+			if _, err := file.Write(content); err != nil {
+				t.Fatal(err)
 			}
-			return video.Status == model.VideoReady
-		})
+			if err := form.Close(); err != nil {
+				t.Fatal(err)
+			}
+			upload := request("POST", "/api/admin/videos", &body, form.FormDataContentType(), admin, nil, http.StatusAccepted)
+			var video model.Video
+			if err := json.NewDecoder(upload.Body).Decode(&video); err != nil {
+				t.Fatal(err)
+			}
+			if video.Title != "原始视频" {
+				t.Fatalf("default title = %q", video.Title)
+			}
+			waitUntil(t, func() bool {
+				if err := db.Take(&video, "id = ?", video.ID).Error; err != nil {
+					t.Fatal(err)
+				}
+				if video.Status == model.VideoFailed {
+					t.Fatal("video processing failed:", video.Error)
+				}
+				return video.Status == model.VideoReady
+			})
+			if video.Transcode == nil || *video.Transcode != transcode {
+				t.Fatalf("upload did not persist the transcode option: want %v, got %v", transcode, video.Transcode)
+			}
+			return video
+		}
+		video := uploadVideo(true)
 		if video.FrameCount != 4 || video.Duration != 200 {
 			t.Fatalf("got %d frames for %.2f seconds", video.FrameCount, video.Duration)
 		}
@@ -158,6 +171,21 @@ func TestVideoLibrary(t *testing.T) {
 			_, err := os.Stat(library.Directory(video.ID))
 			return os.IsNotExist(err)
 		})
+
+		direct := uploadVideo(false)
+		if direct.FrameCount != 4 || direct.Duration != 200 {
+			t.Fatalf("direct upload got %d frames for %.2f seconds", direct.FrameCount, direct.Duration)
+		}
+		base = "/api/videos/" + direct.ID
+		partial = request("GET", base+"/playback", nil, "", nil, map[string]string{"Range": "bytes=0-127"}, http.StatusPartialContent)
+		if !bytes.Equal(partial.Body.Bytes(), content[:128]) || partial.Header().Get("Content-Type") != "video/x-msvideo" {
+			t.Fatal("direct playback did not return the original container and bytes")
+		}
+		request("GET", base+"/cover", nil, "", nil, nil, http.StatusOK)
+		request("GET", base+"/frames/180", nil, "", nil, nil, http.StatusOK)
+		if _, err := os.Stat(filepath.Join(library.Directory(direct.ID), media.PlaybackFile)); !os.IsNotExist(err) {
+			t.Fatalf("direct upload should have no separate playback file: %v", err)
+		}
 	})
 
 	t.Run("visitor search paginates ready videos", func(t *testing.T) {

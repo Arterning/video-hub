@@ -215,6 +215,8 @@ dialog::backdrop { background: #080c13b8; }
 .stacked-form label { display: grid; gap: .4rem; font-size: .875rem; font-weight: 550; }
 .stacked-form :is(input, textarea) { width: 100%; min-width: 0; color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: .5rem; padding: .6rem .7rem; }
 .stacked-form textarea { resize: vertical; }
+.stacked-form .transcode-option { display: flex; align-items: center; gap: .5rem; width: fit-content; }
+.stacked-form .transcode-option input { width: 1rem; height: 1rem; accent-color: var(--primary); }
 .file-input::file-selector-button { border: 0; border-radius: .35rem; padding: .3rem .55rem; margin-right: .5rem; background: var(--muted); color: var(--foreground); cursor: pointer; }
 .upload-progress { display: grid; gap: .4rem; font-size: .85rem; }
 .upload-progress progress { width: 100%; accent-color: var(--primary); }
