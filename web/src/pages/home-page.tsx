@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import { Link, useSearchParams } from "react-router"
-import { ArrowUpRight, ChevronLeft, ChevronRight, Film, Search } from "lucide-react"
+import { ChevronLeft, ChevronRight, Film, Search } from "lucide-react"
+import { VideoCard } from "@/components/video-card"
 import { api } from "@/lib/api"
-import { mediaURL, timestamp, videoURL } from "@/lib/videos"
 import type { VideoPage } from "@/lib/videos"
 
 export function HomePage() {
@@ -12,12 +12,17 @@ export function HomePage() {
   const page = params.get("page") ?? "1"
   const [result, setResult] = useState<VideoPage>()
   const [error, setError] = useState("")
+  const [activePreview, setActivePreview] = useState<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
     const search = new URLSearchParams({ q: query, page })
     void api<VideoPage>(`/api/videos?${search}`, { signal: controller.signal })
-      .then((data) => { setError(""); setResult(data) })
+      .then((data) => {
+        setActivePreview(null)
+        setError("")
+        setResult(data)
+      })
       .catch((cause: Error) => {
         if (!controller.signal.aborted) { setResult(undefined); setError(cause.message) }
       })
@@ -61,22 +66,7 @@ export function HomePage() {
         ) : (
           <ul className="video-grid">
             {result.items.map((video) => (
-              <li key={video.id}>
-                <Link className="video-card" to={videoURL(video.id)} target="_blank" rel="noopener"
-                  aria-label={`${video.title}（在新标签页打开）`}>
-                  <div className="video-card-image">
-                    <img src={mediaURL(video.id, "cover")} alt="" loading="lazy" decoding="async" />
-                    <span className="video-duration">{timestamp(video.duration)}</span>
-                  </div>
-                  <div className="video-card-text">
-                    <div>
-                      <h2>{video.title}</h2>
-                      <time dateTime={video.createdAt}>{new Date(video.createdAt).toLocaleDateString("zh-CN")}</time>
-                    </div>
-                    <ArrowUpRight size={17} aria-hidden="true" />
-                  </div>
-                </Link>
-              </li>
+              <VideoCard key={video.id} video={video} active={activePreview === video.id} setActivePreview={setActivePreview} />
             ))}
           </ul>
         )}
