@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { KeyboardEvent } from "react"
 import { Link, useParams } from "react-router"
-import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Play, X } from "lucide-react"
+import { ArrowLeft, ChevronLeft, ChevronRight, Play, X } from "lucide-react"
+import { ScreenshotExplorer } from "@/components/screenshot-explorer"
 import { api } from "@/lib/api"
 import { defaultFrameIntervalSeconds, mediaURL, timestamp } from "@/lib/videos"
 import type { Video } from "@/lib/videos"
-
-const framePageSize = 48
 
 export function VideoPage() {
   const { id = "" } = useParams()
@@ -22,10 +21,14 @@ function VideoDetails({ id }: { id: string }) {
   const [previewIndex, setPreviewIndex] = useState<number | null>(null)
   const [keyframeTimes, setKeyframeTimes] = useState<number[]>()
   const [keyframeError, setKeyframeError] = useState("")
-  const [visibleFrames, setVisibleFrames] = useState(framePageSize)
   const keyframeMode = video?.frameMode === "keyframes"
   const frameInterval = video?.frameIntervalSeconds || defaultFrameIntervalSeconds
   const frameCount = keyframeMode ? keyframeTimes?.length ?? 0 : video?.frameCount ?? 0
+  const frameAt = useCallback((index: number) => {
+    const second = keyframeTimes?.[index] ?? index * frameInterval
+    const asset = keyframeMode ? `keyframes/${index}` : `frames/${second}`
+    return { second, asset, label: timestamp(second, keyframeMode) }
+  }, [frameInterval, keyframeMode, keyframeTimes])
   const hasPreview = previewIndex !== null
   const preview = hasPreview ? frameAt(previewIndex) : null
 
@@ -50,12 +53,6 @@ function VideoDetails({ id }: { id: string }) {
   useEffect(() => {
     if (hasPreview && dialog.current && !dialog.current.open) dialog.current.showModal()
   }, [hasPreview])
-
-  function frameAt(index: number) {
-    const second = keyframeTimes?.[index] ?? index * frameInterval
-    const asset = keyframeMode ? `keyframes/${index}` : `frames/${second}`
-    return { second, asset, label: timestamp(second, keyframeMode) }
-  }
 
   function movePreview(offset: number) {
     setPreviewIndex((index) => index === null ? null : Math.max(0, Math.min(index + offset, frameCount - 1)))
@@ -105,27 +102,11 @@ function VideoDetails({ id }: { id: string }) {
                 <span>{keyframeMode ? "智能截图" : `每 ${frameInterval} 秒`} · {video.frameCount} 张</span>
               </div>
               {keyframeError ? <p className="form-error" role="alert">{keyframeError}</p>
-                : keyframeMode && !keyframeTimes && <p role="status">正在读取截图时间点…</p>}
-              <ul className="frame-grid">
-                {Array.from({ length: Math.min(visibleFrames, frameCount) }, (_, index) => {
-                  const { second, asset, label } = frameAt(index)
-                  return (
-                    <li className="frame-card" key={asset}>
-                      <button type="button" className="frame-image" aria-label={`放大 ${label} 的截图`}
-                        onClick={() => setPreviewIndex(index)}>
-                        <img src={mediaURL(id, asset)} alt="" loading="lazy" decoding="async" />
-                        <span><Expand size={15} /></span>
-                      </button>
-                      <div className="frame-actions">
-                        <time>{label}</time>
-                        <button type="button" onClick={() => playFrom(second)} aria-label={`从 ${label} 开始播放`}><Play size={15} />播放</button>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-              {visibleFrames < frameCount && <button className="secondary-action more-frames"
-                onClick={() => setVisibleFrames((count) => count + framePageSize)}>查看更多截图</button>}
+                : keyframeMode && !keyframeTimes ? <p role="status">正在读取截图时间点…</p>
+                : frameCount > 0 ? (
+                  <ScreenshotExplorer videoID={id} duration={video.duration} frameCount={frameCount} frameAt={frameAt}
+                    onPreview={setPreviewIndex} onPlay={playFrom} />
+                ) : <p className="page-subtitle">暂无截图</p>}
             </section>
             <dialog ref={dialog} className="frame-dialog" aria-label="截图预览"
               onKeyDown={handlePreviewKey} onClose={() => setPreviewIndex(null)}>
