@@ -14,7 +14,7 @@ export function LoginPage() {
   const [setup, setSetup] = useState<SetupStatus>()
   const [loadAttempt, setLoadAttempt] = useState(0)
   const next = (location.state as { next?: string } | null)?.next
-  const destination = next && (next === "/settings" || next.startsWith("/admin/videos") || next === "/admin/upload")
+  const destination = next && (next === "/settings" || next.startsWith("/admin/videos") || next === "/admin/upload" || next.startsWith("/admin/projects"))
     ? next : "/admin/videos"
 
   useEffect(() => {

@@ -54,21 +54,25 @@ export function timestamp(seconds: number, showMilliseconds = false) {
 }
 
 export function uploadVideo(form: FormData, onProgress: (percent: number) => void) {
-  return new Promise<Video>((resolve, reject) => {
+  return uploadMedia<Video>("/api/admin/videos", form, onProgress)
+}
+
+export function uploadMedia<T>(path: string, form: FormData, onProgress: (percent: number) => void) {
+  return new Promise<T>((resolve, reject) => {
     const request = new XMLHttpRequest()
     request.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable) onProgress(Math.floor(event.loaded * 100 / event.total))
     })
     request.addEventListener("load", () => {
       if (request.status >= 200 && request.status < 300 && request.response) {
-        resolve(request.response as Video)
+        resolve(request.response as T)
         return
       }
       if (request.status === 401) window.dispatchEvent(new Event(sessionExpired))
       reject(new Error(request.response?.error || `上传失败（HTTP ${request.status}）`))
     })
     request.addEventListener("error", () => reject(new Error("网络连接中断，请重新上传")))
-    request.open("POST", apiURL("/api/admin/videos"))
+    request.open("POST", apiURL(path))
     request.responseType = "json"
     request.send(form)
   })

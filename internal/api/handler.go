@@ -29,7 +29,9 @@ func NewHandler(db *gorm.DB, library *media.Library) http.Handler {
 	mux.HandleFunc("POST /api/admin/login", admin.login)
 	mux.HandleFunc("POST /api/admin/logout", admin.logout)
 	mux.HandleFunc("GET /api/admin/session", admin.session)
-	registerVideos(mux, admin, &videoHandler{db: db, library: library})
+	videos := &videoHandler{db: db, library: library}
+	registerVideos(mux, admin, videos)
+	registerProjects(mux, admin, videos)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, Health{Name: "Video Hub", Status: "ok", Database: "SQLite (pure Go)", Timestamp: time.Now().UTC()})
 	})

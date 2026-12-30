@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
-import { Link } from "react-router"
+import { Link, useNavigate } from "react-router"
+import { Scissors } from "lucide-react"
+import { createProject } from "@/lib/editor"
 import { ArrowLeft, ArrowUpRight, Film, Pencil, Plus, RotateCcw, Trash2, Upload } from "lucide-react"
 import { api } from "@/lib/api"
 import { defaultFrameIntervalSeconds, mediaURL, statusLabel, uploadVideo, videoURL } from "@/lib/videos"
@@ -161,6 +163,8 @@ export function UploadPage() {
 }
 
 export function AdminVideosPage() {
+  const navigate = useNavigate()
+  const [references, setReferences] = useState<string[]>([])
   const [result, setResult] = useState<VideoPage>()
   const [page, setPage] = useState(1)
   const [version, setVersion] = useState(0)
@@ -190,8 +194,28 @@ export function AdminVideosPage() {
 
   function open(video: Video, action: "edit" | "delete") {
     setActionError("")
+    setReferences([])
+    if (action === "delete") {
+      setBusy(video.id)
+      void api<string[]>(`/api/admin/videos/${video.id}/projects`)
+        .then(setReferences)
+        .catch((cause: Error) => setActionError(cause.message))
+        .finally(() => setBusy(""))
+    }
     setSelected({ video, action })
     dialog.current?.showModal()
+  }
+
+  async function editVideo(video: Video) {
+    setBusy(video.id)
+    setActionError("")
+    try {
+      const project = await createProject(video.id)
+      void navigate(`/admin/projects/${project.id}`)
+    } catch (cause) {
+      setActionError((cause as Error).message)
+      setBusy("")
+    }
   }
 
   async function mutate(video: Video, method: "PATCH" | "DELETE" | "POST", body?: string) {
@@ -244,6 +268,8 @@ export function AdminVideosPage() {
               </div>
               <Status video={video} />
               <div className="admin-row-actions">
+                {video.status === "ready" && <button className="secondary-action" disabled={!!busy}
+                  onClick={() => void editVideo(video)}><Scissors size={15} />剪辑</button>}
                 {video.status === "failed" && <button className="secondary-action" disabled={!!busy} onClick={() => void mutate(video, "POST")}><RotateCcw size={15} />重试</button>}
                 <button className="secondary-action" disabled={!!busy} onClick={() => open(video, "edit")}><Pencil size={15} />编辑</button>
                 <button className="secondary-action danger-text" disabled={!!busy} onClick={() => open(video, "delete")}><Trash2 size={15} />删除</button>
@@ -263,7 +289,11 @@ export function AdminVideosPage() {
         {selected && (
           <form className="stacked-form" onSubmit={submit}>
             <h2>{selected.action === "delete" ? "删除视频？" : "编辑视频"}</h2>
-            {selected.action === "delete" ? <p>「{selected.video.title}」及其封面和截图将被删除。</p> : (
+            {selected.action === "delete" ? (
+              <p>「{selected.video.title}」将从视频库下架。
+                {references.length > 0 && <>以下剪辑项目仍会保留原文件供编辑和导出。{references.join("、")}</>}
+              </p>
+            ) : (
               <>
                 <label>标题 <input name="title" defaultValue={selected.video.title} maxLength={200} required /></label>
                 <label>简介 <textarea name="description" defaultValue={selected.video.description} maxLength={4000} rows={4} /></label>
@@ -272,7 +302,7 @@ export function AdminVideosPage() {
             {actionError && <p className="form-error" role="alert">{actionError}</p>}
             <div className="dialog-actions">
               <button type="button" className="secondary-action" disabled={!!busy} onClick={() => dialog.current?.close()}>取消</button>
-              <button className={selected.action === "delete" ? "danger-action" : "primary-action"} disabled={!!busy}>
+              <button className={selected.action === "delete" ? "danger-action" : "primary-action"} disabled={!!busy || (selected.action === "delete" && !!actionError)}>
                 {selected.action === "delete" ? "确认删除" : "保存"}
               </button>
             </div>

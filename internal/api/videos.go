@@ -62,6 +62,7 @@ func registerVideos(mux *http.ServeMux, admin *adminAuth, h *videoHandler) {
 	mux.HandleFunc("GET /api/admin/videos", admin.require(h.list))
 	mux.HandleFunc("POST /api/admin/videos", admin.require(h.upload))
 	mux.HandleFunc("GET /api/admin/videos/{id}", admin.require(h.adminDetail))
+	mux.HandleFunc("GET /api/admin/videos/{id}/projects", admin.require(h.references))
 	mux.HandleFunc("PATCH /api/admin/videos/{id}", admin.require(h.update))
 	mux.HandleFunc("DELETE /api/admin/videos/{id}", admin.require(h.remove))
 	mux.HandleFunc("POST /api/admin/videos/{id}/retry", admin.require(h.retry))

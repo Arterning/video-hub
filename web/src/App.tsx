@@ -9,6 +9,7 @@ import { LoginPage } from "@/pages/login-page"
 import { SettingsPage } from "@/pages/settings-page"
 import { AdminVideosPage, UploadPage } from "@/pages/admin-videos-page"
 import { VideoPage } from "@/pages/video-page"
+import { EditorPage, ProjectsPage } from "@/pages/editor-page"
 
 export default function App() {
   return (
@@ -20,6 +21,8 @@ export default function App() {
         <Route element={<AdminOnly />}>
           <Route path="admin/videos" element={<AdminVideosPage />} />
           <Route path="admin/upload" element={<UploadPage />} />
+          <Route path="admin/projects" element={<ProjectsPage />} />
+          <Route path="admin/projects/:id" element={<EditorPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -81,6 +84,7 @@ function AppShell() {
             {signedIn ? (
               <>
                 <NavLink to="/admin/videos">视频管理</NavLink>
+                <NavLink to="/admin/projects">视频剪辑</NavLink>
                 <NavLink to="/settings">系统设置</NavLink>
                 <button type="button" onClick={() => void logout()}>退出</button>
               </>

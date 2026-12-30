@@ -49,6 +49,11 @@ func Start(db *gorm.DB, databasePath string) (*Library, error) {
 		return nil, err
 	}
 	ctx, stop := context.WithCancel(context.Background())
+	if err := db.Model(&model.EditTask{}).Where("status = ?", model.VideoProcessing).
+		Update("status", model.VideoQueued).Error; err != nil {
+		stop()
+		return nil, err
+	}
 	library := &Library{db: db, root: root, wake: make(chan struct{}, 1), stop: stop, done: make(chan struct{})}
 	go library.run(ctx)
 	return library, nil
@@ -109,7 +114,11 @@ func (l *Library) run(ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
+		l.cleanupProjects(ctx)
 		l.cleanup(ctx)
+		if l.runEditTask(ctx) {
+			continue
+		}
 		video, jobCtx, err := l.claim(ctx)
 		if err == nil {
 			jobErr := l.process(jobCtx, &video, func(progress ProcessingProgress) {
@@ -175,7 +184,8 @@ func (l *Library) finish(ctx context.Context, video model.Video, jobErr error) {
 func (l *Library) cleanup(ctx context.Context) {
 	db := l.db.WithContext(ctx)
 	var ids []string
-	if err := db.Model(&model.Video{}).Where("status = ?", model.VideoDeleted).Pluck("id", &ids).Error; err != nil {
+	if err := db.Model(&model.Video{}).Where("status = ?", model.VideoDeleted).
+		Where("NOT EXISTS (SELECT 1 FROM assets WHERE assets.video_id = videos.id)").Pluck("id", &ids).Error; err != nil {
 		return
 	}
 	for _, id := range ids {

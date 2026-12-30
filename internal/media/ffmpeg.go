@@ -20,7 +20,7 @@ const (
 	SourceFile   = "source"
 	PlaybackFile = "playback.mp4"
 	CoverFile    = "cover.jpg"
-	videoFormats = "mov,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg"
+	videoFormats = "mov,matroska,webm,avi,mpegts,mpeg,flv,asf,ogg,mp3,wav,flac,aac"
 )
 
 func FrameFile(second int) string {
@@ -29,12 +29,15 @@ func FrameFile(second int) string {
 
 type probeData struct {
 	Streams []struct {
-		Type        string `json:"codec_type"`
-		Codec       string `json:"codec_name"`
-		Pixel       string `json:"pix_fmt"`
-		Duration    string `json:"duration"`
-		Width       int    `json:"width"`
-		Height      int    `json:"height"`
+		Type     string `json:"codec_type"`
+		Codec    string `json:"codec_name"`
+		Pixel    string `json:"pix_fmt"`
+		Duration string `json:"duration"`
+		Width    int    `json:"width"`
+		Height   int    `json:"height"`
+		SideData []struct {
+			Rotation float64 `json:"rotation"`
+		} `json:"side_data_list"`
 		Disposition struct {
 			AttachedPicture int `json:"attached_pic"`
 			TimedThumbnails int `json:"timed_thumbnails"`

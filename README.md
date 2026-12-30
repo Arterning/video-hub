@@ -24,6 +24,12 @@
 
 上传时可选「固定间隔」或「智能截图」。固定间隔默认每 60 秒一张；智能截图提取原视频编码中的关键帧，使用实际时间点跳播。两种模式都生成封面，并可搭配任一种播放方式。备份时同时保留 SQLite 文件和媒体目录。站点部署到网络后，该网络上的访客可以直接观看已处理完成的视频。
 
+## 视频剪辑
+
+管理员可以从「视频管理」中选择「剪辑」，或在「视频剪辑」中创建空白项目。上传素材或从视频库添加视频后，点击素材旁的「视频」或「音频」将其加入轨道。选择片段后拖动两端裁剪，拖动片段调整顺序或音频起点。将播放指针移至片段内部即可分割。
+
+项目会自动保存。导出使用当前项目版本，生成 1080p、30 帧的 H.264/AAC MP4。画布方向跟随第一段视频，音频会在视频结束时截断。导出完成后可下载或保存到视频库。项目中的素材和成片位于媒体目录下的 `edit-<项目 ID>` 文件夹。
+
 ## 项目骨架
 
 Go Quick is a small starter for applications that share one Go HTTP API and React frontend across two runtimes:
@@ -82,7 +88,7 @@ If the schema error persists and XWayland is available, try the X11 backend for 
 
 ## HTTP API
 
-Public video routes are under `/api/videos`. Video management routes are under `/api/admin/videos`, and all routes under `/api/settings` require an administrator session. GORM migrates the `app_settings`, `videos`, and `users` tables at startup.
+Public video routes are under `/api/videos`. Video management, editing projects, and settings use `/api/admin/videos`, `/api/admin/projects`, and `/api/settings` with an administrator session. GORM migrates the database at startup.
 
 The frontend uses same-origin `/api` requests by default. Set `VITE_API_BASE_URL` at frontend build time when the API is hosted on a separate origin, and configure `GO_QUICK_CORS_ORIGINS` on the Go server as a comma-separated allowlist of frontend origins. In a same-origin B/S deployment, route `/api` to Go with the web server or reverse proxy; CORS is not needed in that setup.
 

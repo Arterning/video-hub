@@ -31,7 +31,8 @@ func Open() (*gorm.DB, string, error) {
 		return nil, "", err
 	}
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&model.AppSetting{}, &model.Video{}, &model.User{}); err != nil {
+	if err := db.AutoMigrate(&model.AppSetting{}, &model.Video{}, &model.User{},
+		&model.Project{}, &model.Asset{}, &model.EditTask{}); err != nil {
 		_ = sqlDB.Close()
 		return nil, "", fmt.Errorf("migrate database: %w", err)
 	}
