@@ -15,7 +15,7 @@ import (
 
 func (h *videoHandler) addLibraryAsset(tx *gorm.DB, projectID, videoID string) (model.Asset, error) {
 	var asset model.Asset
-	if err := tx.Where("project_id = ? AND video_id = ?", projectID, videoID).Limit(1).Find(&asset).Error; err != nil || asset.ID != "" {
+	if err := tx.Where("project_id = ? AND video_id = ? AND removed = ?", projectID, videoID, false).Limit(1).Find(&asset).Error; err != nil || asset.ID != "" {
 		return asset, err
 	}
 	var video model.Video
@@ -136,11 +136,44 @@ func (h *videoHandler) findAsset(w http.ResponseWriter, r *http.Request) (model.
 	if !ok {
 		return asset, false
 	}
-	err := h.db.WithContext(r.Context()).Take(&asset, "project_id = ? AND id = ?", project.ID, r.PathValue("asset")).Error
+	err := h.db.WithContext(r.Context()).Take(&asset, "project_id = ? AND id = ? AND removed = ?", project.ID, r.PathValue("asset"), false).Error
 	if err != nil {
 		writeError(w, 404, "素材不可用")
 	}
 	return asset, err == nil
+}
+
+var errInvalidTimeline = errors.New("invalid project timeline")
+
+func (h *videoHandler) removeAsset(w http.ResponseWriter, r *http.Request) {
+	err := h.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		var project model.Project
+		if err := tx.Take(&project, "id = ? AND deleted = ?", r.PathValue("project"), false).Error; err != nil {
+			return err
+		}
+		var asset model.Asset
+		if err := tx.Take(&asset, "project_id = ? AND id = ? AND removed = ?", project.ID, r.PathValue("asset"), false).Error; err != nil {
+			return err
+		}
+		if project.Timeline.UsesAsset(asset.ID) {
+			return errInvalidTimeline
+		}
+		if err := tx.Delete(&model.EditTask{}, "asset_id = ? AND status <> ?", asset.ID, model.VideoProcessing).Error; err != nil {
+			return err
+		}
+		return tx.Model(&asset).Update("removed", true).Error
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		writeError(w, 404, "素材不可用")
+	case errors.Is(err, errInvalidTimeline):
+		writeError(w, 409, "请先从视频和音频轨道删除使用该素材的片段")
+	case err != nil:
+		writeError(w, 500, "移出素材失败")
+	default:
+		h.library.Wake()
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (h *videoHandler) assetFile(w http.ResponseWriter, r *http.Request) {

@@ -40,6 +40,12 @@ func (h *videoHandler) queueTask(w http.ResponseWriter, r *http.Request, kind, a
 		if err := tx.Take(&project, "id = ? AND deleted = ?", r.PathValue("project"), false).Error; err != nil {
 			return err
 		}
+		if kind == model.TaskPreview {
+			var asset model.Asset
+			if err := tx.Take(&asset, "id = ? AND project_id = ? AND removed = ?", assetID, project.ID, false).Error; err != nil {
+				return err
+			}
+		}
 		if kind == model.TaskExport {
 			if revision != project.Revision {
 				problem = "项目版本已更新，请先保存"
@@ -84,6 +90,7 @@ func (h *videoHandler) retryTask(w http.ResponseWriter, r *http.Request) {
 	result := h.db.WithContext(r.Context()).Model(&model.EditTask{}).
 		Where("project_id = ? AND id = ? AND status = ?", project.ID, r.PathValue("task"), model.VideoFailed).
 		Where("EXISTS (SELECT 1 FROM projects WHERE id = ? AND deleted = ?)", project.ID, false).
+		Where("kind = ? OR asset_id IN (SELECT id FROM assets WHERE removed = ?)", model.TaskExport, false).
 		Updates(map[string]any{"status": model.VideoQueued, "error": ""})
 	if result.Error != nil {
 		writeError(w, 500, "无法重试任务")

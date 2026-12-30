@@ -152,6 +152,43 @@ func (l *Library) processEditTask(ctx context.Context, task model.EditTask) erro
 		append(args, "-movflags", "+faststart", l.AssetFile(asset, "preview.mp4"))...)
 }
 
+// Only the worker removes files, between jobs. Failed exports may still be retried.
+func (l *Library) cleanupAssets(ctx context.Context) {
+	db := l.db.WithContext(ctx)
+	var removed []model.Asset
+	if err := db.Where("removed = ?", true).Find(&removed).Error; err != nil || len(removed) == 0 {
+		return
+	}
+	var exports []model.EditTask
+	if err := db.Where("kind = ? AND status <> ?", model.TaskExport, model.VideoReady).Find(&exports).Error; err != nil {
+		return
+	}
+	for _, asset := range removed {
+		pinned := false
+		for _, task := range exports {
+			if task.ProjectID == asset.ProjectID && task.Timeline.UsesAsset(asset.ID) {
+				pinned = true
+				break
+			}
+		}
+		if pinned {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Dir(l.AssetFile(asset, SourceFile))); err != nil {
+			continue
+		}
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Delete(&model.EditTask{}, "asset_id = ?", asset.ID).Error; err != nil {
+				return err
+			}
+			return tx.Delete(&asset).Error
+		})
+		if err != nil {
+			log.Printf("clean asset %s: %v", asset.ID, err)
+		}
+	}
+}
+
 func (l *Library) cleanupProjects(ctx context.Context) {
 	db := l.db.WithContext(ctx)
 	var ids []string

@@ -27,6 +27,7 @@ type Project struct {
 }
 
 type Asset struct {
+	Removed     bool      `gorm:"not null;default:false;index" json:"-"`
 	ID          string    `gorm:"primaryKey" json:"id"`
 	ProjectID   string    `gorm:"index" json:"projectId"`
 	VideoID     string    `gorm:"index" json:"videoId,omitempty"`
@@ -63,4 +64,15 @@ func (t Timeline) Duration() int64 {
 		total += clip.Out - clip.In
 	}
 	return total
+}
+
+func (t Timeline) UsesAsset(id string) bool {
+	for _, track := range [][]Clip{t.Video, t.Audio} {
+		for _, clip := range track {
+			if clip.AssetID == id {
+				return true
+			}
+		}
+	}
+	return false
 }

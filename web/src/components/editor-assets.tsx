@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Film, FolderOpen, Music2, Plus, RotateCcw, Upload } from "lucide-react"
+import { Film, FolderOpen, Music2, Plus, RotateCcw, Upload, X } from "lucide-react"
 import { api } from "@/lib/api"
 import { clock, fileURL, projectAPI, taskLabel } from "@/lib/editor"
 import type { Asset, Task } from "@/lib/editor"
@@ -13,6 +13,7 @@ type Props = {
   onRefresh: () => void
   onAdd: (asset: Asset, track: "video" | "audio") => void
   onRetry: (task: Task) => void
+  onRemove: (asset: Asset) => Promise<void>
 }
 
 export function EditorAssets({
@@ -22,6 +23,7 @@ export function EditorAssets({
   onRefresh,
   onAdd,
   onRetry,
+  onRemove,
 }: Props) {
   const picker = useRef<HTMLDialogElement>(null)
   const [page, setPage] = useState(1)
@@ -72,6 +74,18 @@ export function EditorAssets({
         body: JSON.stringify({ videoId: id }),
       })
       onRefresh()
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setBusy("")
+    }
+  }
+
+  async function remove(asset: Asset) {
+    setError("")
+    setBusy("正在移出素材…")
+    try {
+      await onRemove(asset)
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
@@ -146,11 +160,22 @@ export function EditorAssets({
                   <strong>{asset.name}</strong>
                   <small>{clock(asset.duration)}</small>
                 </div>
+                <button
+                  type="button"
+                  className="secondary-action"
+                  disabled={!!busy}
+                  aria-label={`移出素材库：${asset.name}`}
+                  title="移出素材库"
+                  onClick={() => void remove(asset)}
+                >
+                  <X size={15} />
+                </button>
               </div>
               <div className="edit-asset-actions">
                 {!!asset.width && (
                   <button
                     className="secondary-action"
+                    disabled={!!busy}
                     onClick={() => onAdd(asset, "video")}
                   >
                     <Plus size={14} />
@@ -160,6 +185,7 @@ export function EditorAssets({
                 {asset.hasAudio && (
                   <button
                     className="secondary-action"
+                    disabled={!!busy}
                     onClick={() => onAdd(asset, "audio")}
                   >
                     <Plus size={14} />

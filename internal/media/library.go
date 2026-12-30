@@ -115,6 +115,7 @@ func (l *Library) run(ctx context.Context) {
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		l.cleanupProjects(ctx)
+		l.cleanupAssets(ctx)
 		l.cleanup(ctx)
 		if l.runEditTask(ctx) {
 			continue

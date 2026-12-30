@@ -21,6 +21,7 @@ func registerProjects(mux *http.ServeMux, admin *adminAuth, h *videoHandler) {
 		"PUT " + root + "/{project}":                         h.saveProject,
 		"DELETE " + root + "/{project}":                      h.removeProject,
 		"POST " + root + "/{project}/assets":                 h.uploadAsset,
+		"DELETE " + root + "/{project}/assets/{asset}":       h.removeAsset,
 		"POST " + root + "/{project}/library":                h.importVideo,
 		"GET " + root + "/{project}/assets/{asset}/{file}":   h.assetFile,
 		"POST " + root + "/{project}/assets/{asset}/preview": h.previewAsset,
@@ -100,8 +101,8 @@ func (h *videoHandler) project(w http.ResponseWriter, r *http.Request) {
 	db := h.db.WithContext(r.Context())
 	var assets []model.Asset
 	var tasks []model.EditTask
-	if db.Where("project_id = ?", project.ID).Order("created_at").Find(&assets).Error != nil ||
-		db.Omit("timeline").Where("project_id = ?", project.ID).Order("created_at desc").Find(&tasks).Error != nil {
+	if db.Where("project_id = ? AND removed = ?", project.ID, false).Order("created_at").Find(&assets).Error != nil ||
+		db.Omit("timeline").Where("project_id = ? AND (kind = ? OR asset_id IN (SELECT id FROM assets WHERE removed = ?))", project.ID, model.TaskExport, false).Order("created_at desc").Find(&tasks).Error != nil {
 		writeError(w, 500, "无法读取素材和导出任务")
 		return
 	}
@@ -193,12 +194,7 @@ func (h *videoHandler) saveProject(w http.ResponseWriter, r *http.Request) {
 	}
 	input.Name = strings.TrimSpace(input.Name)
 	db := h.db.WithContext(r.Context())
-	var assets []model.Asset
-	if err := db.Where("project_id = ?", project.ID).Find(&assets).Error; err != nil {
-		writeError(w, 500, "无法读取项目素材")
-		return
-	}
-	if input.Name == "" || len([]rune(input.Name)) > 200 || !validTimeline(input.Timeline, assets) {
+	if input.Name == "" || len([]rune(input.Name)) > 200 {
 		writeError(w, 400, "请检查项目名称、素材、剪辑范围和音频轨道的位置")
 		return
 	}
@@ -209,12 +205,28 @@ func (h *videoHandler) saveProject(w http.ResponseWriter, r *http.Request) {
 		input.Timeline.Audio = []model.Clip{}
 	}
 	project.Name, project.Timeline, project.Revision = input.Name, input.Timeline, input.Revision+1
-	result := db.Model(&project).Where("revision = ? AND deleted = ?", input.Revision, false).Select("name", "timeline", "revision", "updated_at").Updates(&project)
-	if result.Error != nil {
+	var changed int64
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var assets []model.Asset
+		if err := tx.Where("project_id = ? AND removed = ?", project.ID, false).Find(&assets).Error; err != nil {
+			return err
+		}
+		if !validTimeline(input.Timeline, assets) {
+			return errInvalidTimeline
+		}
+		result := tx.Model(&project).Where("revision = ? AND deleted = ?", input.Revision, false).Select("name", "timeline", "revision", "updated_at").Updates(&project)
+		changed = result.RowsAffected
+		return result.Error
+	})
+	if errors.Is(err, errInvalidTimeline) {
+		writeError(w, 400, "请检查项目素材、剪辑范围和音频轨道的位置")
+		return
+	}
+	if err != nil {
 		writeError(w, 500, "保存项目失败")
 		return
 	}
-	if result.RowsAffected == 0 {
+	if changed == 0 {
 		writeError(w, 409, "项目已在其他页面修改，请刷新后继续")
 		return
 	}

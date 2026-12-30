@@ -351,6 +351,22 @@ function WorkspaceEditor({
     setPosition(track === "audio" ? start : total)
   }
 
+  async function removeAsset(asset: Asset) {
+    const usesAsset = (timeline: Timeline) =>
+      [...timeline.video, ...timeline.audio].some(clip => clip.assetId === asset.id)
+    if (usesAsset(draft.timeline)) {
+      throw new Error("请先从视频和音频轨道删除使用该素材的片段")
+    }
+    if (!window.confirm(`将「${asset.name}」移出当前项目的素材库？`)) return
+    await save(draft)
+    await api(`${root}/assets/${asset.id}`, { method: "DELETE" })
+    setHistory(previous => ({
+      past: previous.past.filter(timeline => !usesAsset(timeline)),
+      future: previous.future.filter(timeline => !usesAsset(timeline)),
+    }))
+    refresh()
+  }
+
   function requestProxy(asset: Asset) {
     if (
       requested.current.has(asset.id) ||
@@ -528,6 +544,7 @@ function WorkspaceEditor({
       )}
       <div className="edit-workspace">
         <EditorAssets
+          onRemove={removeAsset}
           projectId={draft.id}
           assets={assets}
           tasks={tasks}
